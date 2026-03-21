@@ -1,111 +1,168 @@
-# MCP Chat
+# 🚀 MCP Chat Assistant
 
-MCP Chat is a command-line interface application that enables interactive chat capabilities with AI models through the Anthropic API. The application supports document retrieval, command-based prompts, and extensible tool integrations via the MCP (Model Control Protocol) architecture.
+> ⚡ A powerful command-line AI chatbot built using **Model Context Protocol (MCP)** and **local LLM (Ollama)** — enabling intelligent, context-aware conversations without any API cost.
 
-## Prerequisites
+---
 
-- Python 3.9+
-- Anthropic API Key
+## ✨ Features
 
-## Setup
+* 🤖 Interactive AI chatbot (CLI-based)
+* 🧠 Context-aware conversation handling
+* 📄 Document retrieval using `@filename`
+* ⚙️ Command-based execution using `/commands`
+* 🔌 Extensible tool integration via MCP architecture
+* 💻 Runs completely **offline** using Ollama (no API required)
 
-### Step 1: Configure the environment variables
+---
 
-1. Create or edit the `.env` file in the project root and verify that the following variables are set correctly:
+## 🧑‍💻 Tech Stack
 
-```
-ANTHROPIC_API_KEY=""  # Enter your Anthropic API secret key
-```
+* **Language:** Python
+* **Architecture:** Model Context Protocol (MCP)
+* **LLM:** Ollama (Llama3)
+* **CLI:** prompt-toolkit
+* **Environment:** python-dotenv
 
-### Step 2: Install dependencies
+---
 
-#### Option 1: Setup with uv (Recommended)
-
-[uv](https://github.com/astral-sh/uv) is a fast Python package installer and resolver.
-
-1. Install uv, if not already installed:
-
-```bash
-pip install uv
-```
-
-2. Create and activate a virtual environment:
+## 📸 Demo
 
 ```bash
-uv venv
-source .venv/bin/activate  # On Windows: .venv\Scripts\activate
+> what's 1+1?
+2
 ```
-
-3. Install dependencies:
 
 ```bash
-uv pip install -e .
-```
-
-4. Run the project
-
-```bash
-uv run main.py
-```
-
-#### Option 2: Setup without uv
-
-1. Create and activate a virtual environment:
-
-```bash
-python -m venv .venv
-source .venv/bin/activate  # On Windows: .venv\Scripts\activate
-```
-
-2. Install dependencies:
-
-```bash
-pip install anthropic python-dotenv prompt-toolkit "mcp[cli]==1.8.0"
-```
-
-3. Run the project
-
-```bash
-python main.py
-```
-
-## Usage
-
-### Basic Interaction
-
-Simply type your message and press Enter to chat with the model.
-
-### Document Retrieval
-
-Use the @ symbol followed by a document ID to include document content in your query:
-
-```
-> Tell me about @deposition.md
-```
-
-### Commands
-
-Use the / prefix to execute commands defined in the MCP server:
-
-```
 > /summarize deposition.md
 ```
 
-Commands will auto-complete when you press Tab.
+---
 
-## Development
+## 📦 Prerequisites
 
-### Adding New Documents
+* Python 3.9+
+* Ollama installed → https://ollama.com
 
-Edit the `mcp_server.py` file to add new documents to the `docs` dictionary.
+---
 
-### Implementing MCP Features
+## ⚙️ Setup
 
-To fully implement the MCP features:
+### 1️⃣ Configure Environment Variables
 
-1. Complete the TODOs in `mcp_server.py`
-2. Implement the missing functionality in `mcp_client.py`
+Create a `.env` file:
 
-### Linting and Typing Check
+```env
+CLAUDE_MODEL=llama3
+```
 
-There are no lint or type checks implemented.
+---
+
+### 2️⃣ Install Dependencies
+
+#### Option 1: Using uv (Recommended)
+
+```bash
+pip install uv
+uv venv
+source .venv/bin/activate  # Windows: .venv\Scripts\activate
+uv pip install -e .
+uv run main.py
+```
+
+---
+
+#### Option 2: Without uv
+
+```bash
+python -m venv .venv
+source .venv/bin/activate  # Windows: .venv\Scripts\activate
+pip install python-dotenv prompt-toolkit "mcp[cli]==1.8.0" ollama
+python main.py
+```
+
+---
+
+## 🧠 Usage
+
+### 💬 Chat
+
+```bash
+> Hello
+```
+
+---
+
+### 📄 Document Retrieval
+
+```bash
+> Tell me about @deposition.md
+```
+
+---
+
+### ⚙️ Commands
+
+```bash
+> /summarize deposition.md
+```
+
+---
+
+## 🏗️ Project Structure
+
+```
+MCP-Chat-Assistant/
+│
+├── core/
+│   ├── chat.py
+│   ├── claude.py
+│   ├── cli.py
+│   ├── cli_chat.py
+│   └── tools.py
+│
+├── mcp_client.py
+├── mcp_server.py
+├── main.py
+├── .env
+└── README.md
+```
+
+---
+
+## 🚀 Future Improvements
+
+* 🧠 Long-term memory (chat history persistence)
+* 🌐 Web UI (React / Next.js frontend)
+* 🔊 Voice input/output integration
+* ☁️ Cloud deployment (optional hybrid mode)
+* 🧩 Plugin system for custom tools
+
+---
+
+## 🎯 Learning Outcomes
+
+* Understanding of **MCP (Model Context Protocol)**
+* Integration of **local LLM (Ollama)**
+* Building **AI-powered CLI applications**
+* Managing conversational context in systems
+
+---
+
+## 👨‍💻 Author
+
+**Kuldeep Kolage**
+🔗 GitHub: https://github.com/Kuldeepkolage
+
+---
+
+## ⭐ Support
+
+If you found this project helpful:
+
+* ⭐ Star this repository
+* 🍴 Fork it
+* 🧠 Build something even better
+
+---
+
+> 💡 *This project demonstrates how modern AI systems can be built without relying on paid APIs, using local models and structured architecture.*
