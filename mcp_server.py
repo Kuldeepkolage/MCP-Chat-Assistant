@@ -1,8 +1,6 @@
 from pydantic import Field
 from mcp.server.fastmcp import FastMCP
-
 mcp = FastMCP("DocumentMCP", log_level="ERROR")
-
 
 docs = {
     "deposition.md": "This deposition covers the testimony of Angela Smith, P.E.",
@@ -26,7 +24,6 @@ def read_document(
 
     return docs[doc_id]
 
-
 # TODO: Write a tool to edit a document
 @mcp.tool(
     name="edit_document",
@@ -45,16 +42,14 @@ def edit_document(
         raise ValueError(f"Doc with id {doc_id} not found")
 
     docs[doc_id] = docs[doc_id].replace(old_str, new_str)       
-    
+
 # TODO: Write a resource to return all doc id's
 # TODO: Write a resource to return the contents of a particular doc
 # TODO: Write a prompt to rewrite a doc in markdown format
 # TODO: Write a prompt to summarize a doc
 
-
 from pydantic import Field
 from mcp.server.fastmcp.prompts import base
-
 
 @mcp.tool(
     name="read_doc_contents",
@@ -67,7 +62,6 @@ def read_document(
         raise ValueError(f"Doc with id {doc_id} not found")
 
     return docs[doc_id]
-
 
 @mcp.tool(
     name="edit_document",
@@ -99,7 +93,6 @@ def fetch_doc(doc_id: str) -> str:
         raise ValueError(f"Doc with id {doc_id} not found")
     return docs[doc_id]
 
-
 @mcp.prompt(
     name="format",
     description="Rewrites the contents of the document in Markdown format.",
@@ -120,7 +113,6 @@ def format_document(
     """
 
     return [base.UserMessage(prompt)]
-
 
 if __name__ == "__main__":
     mcp.run(transport="stdio")
