@@ -4,7 +4,6 @@ from typing import Optional, Any
 from contextlib import AsyncExitStack
 from mcp import ClientSession, StdioServerParameters, types
 from mcp.client.stdio import stdio_client
-
 import json
 from pydantic import AnyUrl
 
@@ -105,7 +104,6 @@ class MCPClient:
     async def __aexit__(self, exc_type, exc_val, exc_tb):
         await self.cleanup()
 
-
 # For testing
 async def main():
     async with MCPClient(
@@ -115,7 +113,6 @@ async def main():
     ) as _client:
         result = await _client.list_tools()
         print("Tools:", result)
-
 
 if __name__ == "__main__":
     if sys.platform == "win32":
