@@ -1,6 +1,5 @@
 from typing import List, Tuple
 from mcp.types import Prompt, PromptMessage
-from anthropic.types import MessageParam
 
 from core.chat import Chat
 from core.claude import Claude
@@ -89,55 +88,29 @@ class CliChat(Chat):
         self.messages.append({"role": "user", "content": prompt})
 
 
-def convert_prompt_message_to_message_param(
-    prompt_message: "PromptMessage",
-) -> MessageParam:
+# ✅ FIX: Removed MessageParam dependency completely
+def convert_prompt_message_to_message_param(prompt_message: PromptMessage) -> dict:
     role = "user" if prompt_message.role == "user" else "assistant"
 
     content = prompt_message.content
 
-    # Check if content is a dict-like object with a "type" field
-    if isinstance(content, dict) or hasattr(content, "__dict__"):
-        content_type = (
-            content.get("type", None)
-            if isinstance(content, dict)
-            else getattr(content, "type", None)
-        )
-        if content_type == "text":
-            content_text = (
-                content.get("text", "")
-                if isinstance(content, dict)
-                else getattr(content, "text", "")
-            )
-            return {"role": role, "content": content_text}
+    if isinstance(content, dict):
+        if content.get("type") == "text":
+            return {"role": role, "content": content.get("text", "")}
 
     if isinstance(content, list):
-        text_blocks = []
+        texts = []
         for item in content:
-            # Check if item is a dict-like object with a "type" field
-            if isinstance(item, dict) or hasattr(item, "__dict__"):
-                item_type = (
-                    item.get("type", None)
-                    if isinstance(item, dict)
-                    else getattr(item, "type", None)
-                )
-                if item_type == "text":
-                    item_text = (
-                        item.get("text", "")
-                        if isinstance(item, dict)
-                        else getattr(item, "text", "")
-                    )
-                    text_blocks.append({"type": "text", "text": item_text})
-
-        if text_blocks:
-            return {"role": role, "content": text_blocks}
+            if isinstance(item, dict) and item.get("type") == "text":
+                texts.append(item.get("text", ""))
+        return {"role": role, "content": "\n".join(texts)}
 
     return {"role": role, "content": ""}
 
 
 def convert_prompt_messages_to_message_params(
     prompt_messages: List[PromptMessage],
-) -> List[MessageParam]:
+) -> List[dict]:
     return [
         convert_prompt_message_to_message_param(msg) for msg in prompt_messages
     ]
