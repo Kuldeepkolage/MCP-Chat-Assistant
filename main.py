@@ -4,10 +4,8 @@ import os
 from dotenv import load_dotenv
 from contextlib import AsyncExitStack
 claude_model = os.getenv("CLAUDE_MODEL", "")
-
 from mcp_client import MCPClient
 from core.claude import Claude
-
 from core.cli_chat import CliChat
 from core.cli import CliApp
 
@@ -15,19 +13,15 @@ load_dotenv()
 
 # Model config
 claude_model = os.getenv("CLAUDE_MODEL", "")
-
 openai_api_key = os.getenv("OPENAI_API_KEY", "")
 
 # assert claude_model, "Error: CLAUDE_MODEL cannot be empty. Update .env"
-
 # assert openai_api_key, (
 #     "Error: OPENAI_API_KEY cannot be empty. Update .env"
 # )
 
-
 async def main():
     claude_service = Claude(model=claude_model)
-
     server_scripts = sys.argv[1:]
     clients = {}
 
