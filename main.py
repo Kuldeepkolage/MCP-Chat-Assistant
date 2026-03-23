@@ -15,11 +15,6 @@ load_dotenv()
 claude_model = os.getenv("CLAUDE_MODEL", "")
 openai_api_key = os.getenv("OPENAI_API_KEY", "")
 
-# assert claude_model, "Error: CLAUDE_MODEL cannot be empty. Update .env"
-# assert openai_api_key, (
-#     "Error: OPENAI_API_KEY cannot be empty. Update .env"
-# )
-
 async def main():
     claude_service = Claude(model=claude_model)
     server_scripts = sys.argv[1:]
@@ -49,7 +44,6 @@ async def main():
             clients=clients,
             claude_service=claude_service,
         )
-
         cli = CliApp(chat)
         await cli.initialize()
         await cli.run()
