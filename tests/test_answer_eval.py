@@ -68,9 +68,10 @@ def test_evaluate_answers_with_mocked_ollama():
 
     def fake_ollama_chat(**kwargs):
         prompt = kwargs["messages"][-1]["content"]
-        if "Videowaves" in prompt:
+        question_part = prompt.split("Question:", 1)[-1]
+        if "Videowaves" in question_part:
             text = "Videowaves has 5 Video Engineer openings in Mumbai (Source: brief.pdf)."
-        elif "Apple" in prompt:
+        elif "Apple" in question_part:
             text = "Not in the documents."
         else:
             # Simulate an ungrounded hallucinated answer to verify failure detection
