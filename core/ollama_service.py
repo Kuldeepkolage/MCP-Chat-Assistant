@@ -2,8 +2,8 @@ import ollama
 
 
 class OllamaService:
-    def __init__(self, model: str):
-        self.model = "llama3"  # local model
+    def __init__(self, model: str = "llama3.1"):
+        self.model = model or "llama3.1"
 
     def add_user_message(self, messages: list, message):
         messages.append({
