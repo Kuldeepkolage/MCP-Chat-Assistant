@@ -31,7 +31,8 @@ class CommandAutoSuggest(AutoSuggest):
 
             if cmd in self.prompt_dict:
                 prompt = self.prompt_dict[cmd]
-                return Suggestion(f" {prompt.arguments[0].name}")
+                if prompt.arguments:
+                    return Suggestion(f" {prompt.arguments[0].name}")
 
         return None
 
@@ -95,17 +96,15 @@ class UnifiedCompleter(Completer):
                         )
                 return
 
-            if len(parts) >= 2:
+            if len(parts) >= 2 and not text.endswith(" "):
                 doc_prefix = parts[-1]
 
-                for resource in self.resources:
-                    if "id" in resource and resource["id"].lower().startswith(
-                        doc_prefix.lower()
-                    ):
+                for resource_id in self.resources:
+                    if resource_id.lower().startswith(doc_prefix.lower()):
                         yield Completion(
-                            resource["id"],
+                            resource_id,
                             start_position=-len(doc_prefix),
-                            display=resource["id"],
+                            display=resource_id,
                         )
                 return
 
