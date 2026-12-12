@@ -4,3 +4,14 @@ __pycache__
 .DS_Store
 *.egg-info/
 .pytest_cache/
+data/docs/*
+!data/docs/AIDS2 Question Bank for finals.pdf
+!data/docs/Kukku's Gift.pdf
+!data/docs/Kuldeep_3rd_Eye_Trading_Task2.pdf
+!data/docs/Videowaves_Campus_Brief_Engineering.pdf
+!data/docs/MXASTRO_PLATFORM_GUIDE_FOR_QA - Copy.pdf
+!data/docs/MXAstro QA Task - Kuldeep Kolage - Copy.pdf
+!data/docs/be_computer-engineering_semester-5_2024_may_software-engineeringrev-2019-c-scheme.pdf
+!data/docs/be_information-technology_semester-7_2022_december_dloc-iii-software-testing-and-qa-rev-2019-c-scheme.pdf
+!data/docs/be_information-technology_semester-7_2023_december_internet-of-everything-rev-2019-c-scheme.pdf
+!data/docs/be_information-technology_semester-7_2023_may_dloc-iii-software-testing-and-qa-rev-2019-c-scheme - Copy.pdf
