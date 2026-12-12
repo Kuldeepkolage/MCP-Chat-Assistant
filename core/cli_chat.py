@@ -1,5 +1,5 @@
 from typing import List, Tuple
-from mcp.types import Prompt, PromptMessage
+from mcp.types import Prompt, PromptMessage, TextContent
 
 from core.chat import Chat
 from core.ollama_service import OllamaService
@@ -88,11 +88,13 @@ class CliChat(Chat):
         self.messages.append({"role": "user", "content": prompt})
 
 
-# ✅ FIX: Removed MessageParam dependency completely
 def convert_prompt_message_to_message_param(prompt_message: PromptMessage) -> dict:
     role = "user" if prompt_message.role == "user" else "assistant"
 
     content = prompt_message.content
+
+    if isinstance(content, TextContent):
+        return {"role": role, "content": content.text}
 
     if isinstance(content, dict):
         if content.get("type") == "text":
@@ -101,7 +103,9 @@ def convert_prompt_message_to_message_param(prompt_message: PromptMessage) -> di
     if isinstance(content, list):
         texts = []
         for item in content:
-            if isinstance(item, dict) and item.get("type") == "text":
+            if isinstance(item, TextContent):
+                texts.append(item.text)
+            elif isinstance(item, dict) and item.get("type") == "text":
                 texts.append(item.get("text", ""))
         return {"role": role, "content": "\n".join(texts)}
 
