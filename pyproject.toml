@@ -26,3 +26,6 @@ include = ["core*", "rag*", "evals*"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 pythonpath = ["."]
+markers = [
+    "live_ollama: tests requiring a local Ollama server and pulled model (skipped in CI)",
+]
