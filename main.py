@@ -3,7 +3,6 @@ import sys
 import os
 from dotenv import load_dotenv
 from contextlib import AsyncExitStack
-ollama_model = os.getenv("OLLAMA_MODEL", "")
 from mcp_client import MCPClient
 from core.ollama_service import OllamaService
 from core.cli_chat import CliChat
