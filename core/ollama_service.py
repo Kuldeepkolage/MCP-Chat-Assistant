@@ -1,7 +1,7 @@
 import ollama
 
 
-class Claude:
+class OllamaService:
     def __init__(self, model: str):
         self.model = "llama3"  # local model
 

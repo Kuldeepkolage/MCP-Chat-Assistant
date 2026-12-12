@@ -2,7 +2,7 @@ from typing import List, Tuple
 from mcp.types import Prompt, PromptMessage
 
 from core.chat import Chat
-from core.claude import Claude
+from core.ollama_service import OllamaService
 from mcp_client import MCPClient
 
 
@@ -11,9 +11,9 @@ class CliChat(Chat):
         self,
         doc_client: MCPClient,
         clients: dict[str, MCPClient],
-        claude_service: Claude,
+        llm_service: OllamaService,
     ):
-        super().__init__(clients=clients, claude_service=claude_service)
+        super().__init__(clients=clients, llm_service=llm_service)
 
         self.doc_client: MCPClient = doc_client
 

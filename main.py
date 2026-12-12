@@ -5,7 +5,7 @@ from dotenv import load_dotenv
 from contextlib import AsyncExitStack
 claude_model = os.getenv("CLAUDE_MODEL", "")
 from mcp_client import MCPClient
-from core.claude import Claude
+from core.ollama_service import OllamaService
 from core.cli_chat import CliChat
 from core.cli import CliApp
 
@@ -16,7 +16,7 @@ claude_model = os.getenv("CLAUDE_MODEL", "")
 openai_api_key = os.getenv("OPENAI_API_KEY", "")
 
 async def main():
-    claude_service = Claude(model=claude_model)
+    llm_service = OllamaService(model=claude_model)
     server_scripts = sys.argv[1:]
     clients = {}
 
@@ -42,7 +42,7 @@ async def main():
         chat = CliChat(
             doc_client=doc_client,
             clients=clients,
-            claude_service=claude_service,
+            llm_service=llm_service,
         )
         cli = CliApp(chat)
         await cli.initialize()
