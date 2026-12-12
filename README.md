@@ -42,7 +42,7 @@ Ollama installed → https://ollama.com
 
 Create a .env file in the root directory:
 
-CLAUDE_MODEL=llama3
+OLLAMA_MODEL=llama3.1
 2️⃣ Install Dependencies
 Option 1: Using uv (Recommended)
 pip install uv
@@ -73,7 +73,7 @@ MCP-Chat-Assistant/
 │
 ├── core/
 │   ├── chat.py          # Core chat logic
-│   ├── claude.py        # LLM interface (Ollama-based)
+│   ├── ollama_service.py # LLM interface (Ollama-based)
 │   ├── cli.py           # CLI controller
 │   ├── cli_chat.py      # CLI + MCP integration
 │   └── tools.py         # MCP tool management
@@ -93,7 +93,7 @@ However:
 🔹 Tool execution logic is preserved but currently disabled
 🔹 System still supports context-based document retrieval (RAG)
 
-👉 This architecture can be extended with OpenAI/Anthropic APIs for full tool execution.
+👉 This architecture uses local Ollama tool-calling support for MCP tool execution.
 
 🚀 Future Improvements
 🧠 Persistent memory (chat history storage)
