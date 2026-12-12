@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
     "mcp[cli]>=1.8.0,<2",
+    "numpy>=2.0.0",
     "ollama>=0.6.0",
     "prompt-toolkit>=3.0.51",
     "pypdf>=7.0.0",
