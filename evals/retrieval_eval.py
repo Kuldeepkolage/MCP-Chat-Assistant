@@ -1,0 +1,169 @@
+import json
+import subprocess
+from collections import defaultdict
+from pathlib import Path
+from typing import Any, Optional
+
+from rag.chunker import chunk_documents
+from rag.loader import load_documents
+from rag.retriever import BM25Retriever, Retriever
+
+DEFAULT_DATASET_PATH = Path(__file__).resolve().parent / "golden_dataset.jsonl"
+DEFAULT_DOCS_DIR = Path(__file__).resolve().parent.parent / "data" / "docs"
+
+
+def load_golden_dataset(path: str | Path = DEFAULT_DATASET_PATH) -> list[dict[str, Any]]:
+    """Load golden dataset rows from a JSONL file."""
+    rows: list[dict[str, Any]] = []
+    with Path(path).open("r", encoding="utf-8") as fh:
+        for line in fh:
+            stripped = line.strip()
+            if not stripped:
+                continue
+            rows.append(json.loads(stripped))
+    return rows
+
+
+def get_tracked_doc_filenames(docs_dir: Path = DEFAULT_DOCS_DIR) -> Optional[set[str]]:
+    """Return git-tracked filenames under data/docs when available so local runs match CI."""
+    repo_root = docs_dir.parent.parent
+    if not (repo_root / ".git").exists():
+        return None
+    try:
+        output = subprocess.check_output(
+            ["git", "-C", str(repo_root), "ls-files", "data/docs"],
+            text=True,
+        )
+    except Exception:
+        return None
+    names = {Path(line.strip()).name for line in output.splitlines() if line.strip()}
+    return names or None
+
+
+def evaluate_retrieval(
+    retriever: Retriever,
+    dataset: list[dict[str, Any]],
+    ks: tuple[int, ...] = (1, 3, 5),
+) -> dict[str, Any]:
+    """Compute hit_rate@k and MRR for in-scope questions in dataset."""
+    max_k = max(ks)
+    in_scope = [row for row in dataset if row.get("expected_source")]
+    out_of_scope = [row for row in dataset if not row.get("expected_source")]
+
+    hits = {k: 0 for k in ks}
+    reciprocal_ranks: list[float] = []
+    by_type: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    misses: list[dict[str, Any]] = []
+
+    for row in in_scope:
+        results = retriever.search(row["question"], top_k=max_k)
+        sources = [r.source for r in results]
+        expected = row["expected_source"]
+
+        rank: Optional[int] = None
+        for idx, src in enumerate(sources, start=1):
+            if src == expected:
+                rank = idx
+                break
+
+        rr = 1.0 / rank if rank is not None else 0.0
+        reciprocal_ranks.append(rr)
+
+        for k in ks:
+            if rank is not None and rank <= k:
+                hits[k] += 1
+
+        q_type = row.get("type", "unknown")
+        by_type[q_type].append({"rank": rank, "rr": rr})
+
+        if rank is None or rank > 3:
+            misses.append(
+                {
+                    "id": row.get("id"),
+                    "type": q_type,
+                    "question": row["question"],
+                    "expected_source": expected,
+                    "top_sources": sources[:3],
+                    "rank": rank,
+                }
+            )
+
+    total = len(in_scope)
+    hit_rates = {k: (hits[k] / total if total else 0.0) for k in ks}
+    mrr = sum(reciprocal_ranks) / total if total else 0.0
+
+    type_breakdown: dict[str, dict[str, Any]] = {}
+    for q_type, items in sorted(by_type.items()):
+        n = len(items)
+        type_breakdown[q_type] = {
+            "count": n,
+            "hit_rate@1": sum(1 for x in items if x["rank"] == 1) / n,
+            "hit_rate@3": sum(1 for x in items if x["rank"] is not None and x["rank"] <= 3) / n,
+            "hit_rate@5": sum(1 for x in items if x["rank"] is not None and x["rank"] <= 5) / n,
+            "mrr": sum(x["rr"] for x in items) / n,
+        }
+
+    return {
+        "total_questions": len(dataset),
+        "in_scope_questions": total,
+        "out_of_scope_questions": len(out_of_scope),
+        "hit_rates": hit_rates,
+        "mrr": mrr,
+        "by_type": type_breakdown,
+        "misses_beyond_top3": misses,
+    }
+
+
+def format_report_table(report: dict[str, Any], label: str = "BM25") -> str:
+    hr = report["hit_rates"]
+    lines = [
+        f"Retrieval Evaluation ({label})",
+        f"Questions: {report['in_scope_questions']} in-scope + {report['out_of_scope_questions']} out-of-scope = {report['total_questions']} total",
+        "",
+        "| Metric | Value |",
+        "|---|---:|",
+        f"| Hit Rate@1 | {hr[1]:.4f} ({hr[1]*100:.1f}%) |",
+        f"| Hit Rate@3 | {hr[3]:.4f} ({hr[3]*100:.1f}%) |",
+        f"| Hit Rate@5 | {hr[5]:.4f} ({hr[5]*100:.1f}%) |",
+        f"| MRR@5      | {report['mrr']:.4f} |",
+        "",
+        "| Type | Count | Hit@1 | Hit@3 | Hit@5 | MRR |",
+        "|---|---:|---:|---:|---:|---:|",
+    ]
+    for q_type, stats in report["by_type"].items():
+        lines.append(
+            f"| {q_type} | {stats['count']} | {stats['hit_rate@1']:.3f} | "
+            f"{stats['hit_rate@3']:.3f} | {stats['hit_rate@5']:.3f} | {stats['mrr']:.3f} |"
+        )
+    if report["misses_beyond_top3"]:
+        lines.append("")
+        lines.append("Misses beyond top 3:")
+        for m in report["misses_beyond_top3"]:
+            lines.append(
+                f"  - {m['id']} ({m['type']}): expected={m['expected_source']}, "
+                f"rank={m['rank']}, top3={m['top_sources']}"
+            )
+    return "\n".join(lines)
+
+
+def build_bm25_retriever(
+    docs_dir: Path = DEFAULT_DOCS_DIR,
+    chunk_size: int = 600,
+    overlap: int = 100,
+    use_tracked_only: bool = True,
+) -> BM25Retriever:
+    allowed = get_tracked_doc_filenames(docs_dir) if use_tracked_only else None
+    docs = load_documents(docs_dir, allowed_files=allowed)
+    chunks = chunk_documents(docs, chunk_size=chunk_size, overlap=overlap)
+    return BM25Retriever(chunks)
+
+
+def main() -> None:
+    dataset = load_golden_dataset()
+    retriever = build_bm25_retriever()
+    report = evaluate_retrieval(retriever, dataset)
+    print(format_report_table(report, label="BM25 Baseline"))
+
+
+if __name__ == "__main__":
+    main()
