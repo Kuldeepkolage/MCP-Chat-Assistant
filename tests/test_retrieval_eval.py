@@ -40,8 +40,10 @@ def test_bm25_retrieval_eval_meets_hit_rate_at_3_threshold():
 
 def test_evaluate_retrieval_computes_mrr_and_hit_rates():
     chunks = [
-        Chunk("a::0", "a.md", "alpha telemetry protocol", 0, 0, 24),
-        Chunk("b::0", "b.md", "beta calibration guide", 0, 0, 22),
+        Chunk("a::0", "a.md", "alpha telemetry protocol specification", 0, 0, 38),
+        Chunk("b::0", "b.md", "beta calibration guide procedure", 0, 0, 32),
+        Chunk("c::0", "c.md", "gamma deployment checklist notes", 0, 0, 32),
+        Chunk("d::0", "d.md", "delta network topology overview", 0, 0, 31),
     ]
     retriever = BM25Retriever(chunks)
     dataset = [
