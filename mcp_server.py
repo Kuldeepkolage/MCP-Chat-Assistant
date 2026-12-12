@@ -1,7 +1,29 @@
+import json
+import os
+from pathlib import Path
+from typing import Optional
+
 from pydantic import Field
 from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.prompts import base
+
+from rag.chunker import chunk_documents
+from rag.loader import load_documents
+from rag.retriever import BM25Retriever, Retriever
+
 mcp = FastMCP("DocumentMCP", log_level="ERROR")
+DOCS_DIR = Path(os.getenv("DOCS_DIR", Path(__file__).resolve().parent / "data" / "docs"))
+_retriever: Optional[Retriever] = None
+
+
+def get_retriever() -> Retriever:
+    """Lazily build and cache the document retriever for DOCS_DIR."""
+    global _retriever
+    if _retriever is None:
+        docs = load_documents(DOCS_DIR)
+        chunks = chunk_documents(docs)
+        _retriever = BM25Retriever(chunks)
+    return _retriever
 
 docs = {
     "deposition.md": "This deposition covers the testimony of Angela Smith, P.E.",
@@ -42,7 +64,30 @@ def edit_document(
     if doc_id not in docs:
         raise ValueError(f"Doc with id {doc_id} not found")
 
-    docs[doc_id] = docs[doc_id].replace(old_str, new_str)       
+    docs[doc_id] = docs[doc_id].replace(old_str, new_str)
+
+
+@mcp.tool(
+    name="search_knowledge_base",
+    description="Search the knowledge base documents and return the top matching chunks with their sources and scores.",
+)
+def search_knowledge_base(
+    query: str = Field(description="Search query to match against the knowledge base"),
+    top_k: int = Field(default=3, description="Maximum number of matching chunks to return"),
+) -> str:
+    if top_k <= 0:
+        raise ValueError("top_k must be positive")
+    results = get_retriever().search(query, top_k=top_k)
+    payload = [
+        {
+            "source": r.source,
+            "chunk_index": r.chunk.chunk_index,
+            "score": round(r.score, 4),
+            "text": r.text,
+        }
+        for r in results
+    ]
+    return json.dumps(payload, indent=2)
 
 # TODO: Write a resource to return all doc id's
 @mcp.resource(

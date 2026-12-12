@@ -42,7 +42,7 @@ async def test_tool_manager_formats_mcp_tools_for_ollama():
         tools = await ToolManager.get_all_tools({"doc_client": client})
 
     names = {t["function"]["name"] for t in tools}
-    assert names == {"read_doc_contents", "edit_document"}
+    assert names == {"read_doc_contents", "edit_document", "search_knowledge_base"}
     for tool in tools:
         assert tool["type"] == "function"
         assert "description" in tool["function"]
@@ -79,7 +79,7 @@ async def test_chat_loop_executes_mocked_ollama_tool_call_via_mcp_client():
 
     # First call receives MCP tools in Ollama format
     first_call_tool_names = {t["function"]["name"] for t in observed_calls[0]["tools"]}
-    assert first_call_tool_names == {"read_doc_contents", "edit_document"}
+    assert first_call_tool_names == {"read_doc_contents", "edit_document", "search_knowledge_base"}
 
     # Second call receives the tool result produced by the real MCP server
     second_call_messages = observed_calls[1]["messages"]
