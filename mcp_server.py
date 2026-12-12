@@ -9,10 +9,11 @@ from mcp.server.fastmcp.prompts import base
 
 from rag.chunker import chunk_documents
 from rag.loader import load_documents
-from rag.retriever import BM25Retriever, Retriever
+from rag.retriever import Retriever, create_retriever
 
 mcp = FastMCP("DocumentMCP", log_level="ERROR")
 DOCS_DIR = Path(os.getenv("DOCS_DIR", Path(__file__).resolve().parent / "data" / "docs"))
+DEFAULT_INDEX_DIR = Path(__file__).resolve().parent / "data" / "index"
 _retriever: Optional[Retriever] = None
 
 
@@ -22,7 +23,8 @@ def get_retriever() -> Retriever:
     if _retriever is None:
         docs = load_documents(DOCS_DIR)
         chunks = chunk_documents(docs)
-        _retriever = BM25Retriever(chunks)
+        index_dir = os.getenv("EMBEDDING_INDEX_DIR", str(DEFAULT_INDEX_DIR))
+        _retriever = create_retriever(chunks, index_dir=index_dir)
     return _retriever
 
 docs = {

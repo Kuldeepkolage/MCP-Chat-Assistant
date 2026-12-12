@@ -1,3 +1,4 @@
+import argparse
 import asyncio
 import sys
 import os
@@ -13,20 +14,42 @@ load_dotenv()
 # Model config
 ollama_model = os.getenv("OLLAMA_MODEL", "")
 
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="MCP Chat Assistant CLI")
+    parser.add_argument(
+        "--retriever",
+        choices=["bm25", "embeddings"],
+        default=None,
+        help="Retriever backend to use for search_knowledge_base (overrides RETRIEVER_TYPE).",
+    )
+    parser.add_argument(
+        "server_scripts",
+        nargs="*",
+        help="Optional extra MCP server scripts to connect.",
+    )
+    return parser.parse_args(argv)
+
+
 async def main():
+    parsed = parse_args()
+    if parsed.retriever:
+        os.environ["RETRIEVER_TYPE"] = parsed.retriever
+
     llm_service = OllamaService(model=ollama_model)
-    server_scripts = sys.argv[1:]
+    server_scripts = parsed.server_scripts
     clients = {}
 
     command, args = (
         ("uv", ["run", "mcp_server.py"])
         if os.getenv("USE_UV", "0") == "1"
-        else ("python", ["mcp_server.py"])
+        else (sys.executable, ["mcp_server.py"])
     )
+    server_env = os.environ.copy()
 
     async with AsyncExitStack() as stack:
         doc_client = await stack.enter_async_context(
-            MCPClient(command=command, args=args)
+            MCPClient(command=command, args=args, env=server_env)
         )
         clients["doc_client"] = doc_client
 

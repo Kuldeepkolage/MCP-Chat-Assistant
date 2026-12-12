@@ -4,6 +4,7 @@ __pycache__
 .DS_Store
 *.egg-info/
 .pytest_cache/
+data/index/
 data/docs/*
 !data/docs/AIDS2 Question Bank for finals.pdf
 !data/docs/Kukku's Gift.pdf
