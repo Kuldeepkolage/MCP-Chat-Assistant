@@ -47,12 +47,31 @@ class CliChat(Chat):
             for doc_id, content in mentioned_docs
         )
 
+    async def run(self, query: str) -> str:
+        stripped = query.strip()
+        if stripped.startswith("/"):
+            words = stripped.split()
+            command = words[0].lstrip("/")
+            if not command:
+                return "Please enter a command name (e.g., /format deposition.md)."
+            if len(words) < 2:
+                return f"Missing document ID. Usage: /{command} <doc_id> (e.g., /{command} deposition.md)"
+        try:
+            return await super().run(query)
+        except ValueError as exc:
+            return str(exc)
+
     async def _process_command(self, query: str) -> bool:
-        if not query.startswith("/"):
+        stripped = query.strip()
+        if not stripped.startswith("/"):
             return False
 
-        words = query.split()
-        command = words[0].replace("/", "")
+        words = stripped.split()
+        command = words[0].lstrip("/")
+        if not command or len(words) < 2:
+            raise ValueError(
+                f"Missing document ID. Usage: /{command or '<command>'} <doc_id> (e.g., /format deposition.md)"
+            )
 
         messages = await self.doc_client.get_prompt(
             command, {"doc_id": words[1]}
