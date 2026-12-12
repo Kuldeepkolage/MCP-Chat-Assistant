@@ -24,3 +24,6 @@ jobs:
 
       - name: Run pytest
         run: pytest -v
+
+      - name: Run retrieval evals
+        run: python -m evals.retrieval_eval
