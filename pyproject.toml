@@ -8,6 +8,7 @@ dependencies = [
     "mcp[cli]>=1.8.0,<2",
     "ollama>=0.6.0",
     "prompt-toolkit>=3.0.51",
+    "pypdf>=7.0.0",
     "python-dotenv>=1.1.0",
 ]
 
