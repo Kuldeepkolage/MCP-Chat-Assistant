@@ -4,6 +4,8 @@ from core.tools import ToolManager
 
 
 class Chat:
+    MAX_TOOL_ITERATIONS = 10
+
     def __init__(self, llm_service: OllamaService, clients: dict[str, MCPClient]):
         self.llm_service: OllamaService = llm_service
         self.clients: dict[str, MCPClient] = clients
@@ -19,35 +21,34 @@ class Chat:
         final_text_response = ""
 
         await self._process_query(query)
+        tools = await ToolManager.get_all_tools(self.clients)
 
-        while True:
+        for _ in range(self.MAX_TOOL_ITERATIONS):
             response = self.llm_service.chat(
                 messages=self.messages,
-                tools=await ToolManager.get_all_tools(self.clients),
+                tools=tools,
             )
 
-            # Add assistant response to memory
             self.llm_service.add_assistant_message(self.messages, response)
 
-            # ✅ FIX: Ollama returns string, not object
-            if isinstance(response, str):
-                final_text_response = response
-                break
+            tool_calls = self.llm_service.get_tool_calls(response)
+            if tool_calls:
+                pre_text = self.llm_service.text_from_message(response)
+                if pre_text:
+                    print(pre_text)
 
-            # (Optional safety if you switch back to API later)
-            if hasattr(response, "stop_reason") and response.stop_reason == "tool_use":
-                print(self.llm_service.text_from_message(response))
-                tool_result_parts = await ToolManager.execute_tool_requests(
+                tool_messages = await ToolManager.execute_tool_requests(
                     self.clients, response
                 )
+                self.messages.extend(tool_messages)
+                continue
 
-                self.llm_service.add_user_message(
-                    self.messages, tool_result_parts
-                )
-            else:
-                final_text_response = self.llm_service.text_from_message(
-                    response
-                )
-                break
+            final_text_response = self.llm_service.text_from_message(response)
+            break
+        else:
+            final_text_response = (
+                self.llm_service.text_from_message(response)
+                or "Reached maximum tool-calling iterations without a final response."
+            )
 
         return final_text_response
