@@ -3,7 +3,7 @@ import sys
 import os
 from dotenv import load_dotenv
 from contextlib import AsyncExitStack
-claude_model = os.getenv("CLAUDE_MODEL", "")
+ollama_model = os.getenv("OLLAMA_MODEL", "")
 from mcp_client import MCPClient
 from core.ollama_service import OllamaService
 from core.cli_chat import CliChat
@@ -12,11 +12,10 @@ from core.cli import CliApp
 load_dotenv()
 
 # Model config
-claude_model = os.getenv("CLAUDE_MODEL", "")
-openai_api_key = os.getenv("OPENAI_API_KEY", "")
+ollama_model = os.getenv("OLLAMA_MODEL", "")
 
 async def main():
-    llm_service = OllamaService(model=claude_model)
+    llm_service = OllamaService(model=ollama_model)
     server_scripts = sys.argv[1:]
     clients = {}
 
