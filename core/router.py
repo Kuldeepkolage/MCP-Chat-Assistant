@@ -29,6 +29,44 @@ _FILENAME_RE = re.compile(r"\b[\w.-]+\.(?:md|txt|pdf|docx)\b", re.IGNORECASE)
 _AT_MENTION_RE = re.compile(r"@([\w.-]+)")
 
 
+REALTIME_REFUSAL_MESSAGE = (
+    "I run on your computer without internet access and cannot check real-time or live information "
+    "(such as current weather, news, prices, scores, traffic, exchange rates, or the current time/date)."
+)
+
+_EXPLANATORY_PREFIX_RE = re.compile(
+    r"^\s*(?:explain\s+how|explain\s+what|how\s+(?:does|do)|what\s+is\s+(?:a|an)\s+|"
+    r"what\s+are\s+|history\s+of|define\s+|why\s+(?:does|do|is)\s+)",
+    re.IGNORECASE,
+)
+
+_REALTIME_PATTERNS = (
+    re.compile(r"\b(?:how\s+is|what(?:'s|\s+is))(?:\s+the)?\s+weather\b", re.IGNORECASE),
+    re.compile(r"\bweather\s+(?:now|today|tonight|tomorrow|currently|forecast|in\s+[a-zA-Z]+)\b", re.IGNORECASE),
+    re.compile(r"\b(?:current|today'?s|latest|live|breaking)\s+(?:weather|news|headlines|traffic|score|scores)\b", re.IGNORECASE),
+    re.compile(r"\b(?:stock|share|crypto|bitcoin|btc|eth)\s+price(?:s)?\b", re.IGNORECASE),
+    re.compile(r"\bprice\s+of\s+(?:apple|tesla|bitcoin|gold|oil)\b", re.IGNORECASE),
+    re.compile(r"\b(?:live|current|today'?s)\s+(?:exchange\s+rate|currency\s+rate)\b", re.IGNORECASE),
+    re.compile(r"\bexchange\s+rate\s+(?:today|now|currently|between)\b", re.IGNORECASE),
+    re.compile(r"\b(?:what\s+time\s+is\s+it|current\s+time|current\s+date|what\s+is\s+today'?s\s+date)\b", re.IGNORECASE),
+    re.compile(r"\b(?:who\s+won\s+(?:today|tonight|last\s+night)|sports\s+scores?\s+(?:today|now|live))\b", re.IGNORECASE),
+    re.compile(r"\btraffic\s+(?:now|today|currently|conditions|on\s+the)\b", re.IGNORECASE),
+)
+
+
+def is_realtime_query(query: str) -> bool:
+    """Return True if query asks for live/current real-time conditions rather than general explanations."""
+    text = (query or "").strip()
+    if not text:
+        return False
+    # Never block explicit knowledge-base or document queries
+    if any(pat.search(text) for pat in _KB_INTENT_PATTERNS):
+        return False
+    if _EXPLANATORY_PREFIX_RE.search(text):
+        return False
+    return any(pat.search(text) for pat in _REALTIME_PATTERNS)
+
+
 @dataclass(frozen=True)
 class RouteDecision:
     """Deterministic pre-model routing decision."""

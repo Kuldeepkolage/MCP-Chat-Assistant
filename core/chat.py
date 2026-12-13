@@ -8,13 +8,14 @@ from typing import Any, Callable, Optional
 
 from core.grounding import find_ungrounded_numbers, format_kb_sources
 from core.ollama_service import OllamaService
-from core.router import route_query
+from core.router import REALTIME_REFUSAL_MESSAGE, is_realtime_query, route_query
 from core.tools import ToolManager
 from mcp_client import MCPClient
 
 DEFAULT_SYSTEM_PROMPT = (
-    "You are a helpful, concise local AI assistant. "
-    "Answer directly using your knowledge and the conversation context."
+    "You are a helpful, concise AI assistant running on the user's own computer with no internet access. "
+    "Answer directly using your knowledge and the conversation context. "
+    "Never invent real-time facts, personal details, or document contents."
 )
 
 TOOL_SYSTEM_SUFFIX = (
@@ -161,6 +162,36 @@ class Chat:
                     available_doc_ids = await self.list_docs_ids()
                 except Exception:
                     available_doc_ids = []
+
+            if not is_command and is_realtime_query(query):
+                self.messages = self.messages[:history_checkpoint] + [
+                    {"role": "user", "content": query},
+                    {"role": "assistant", "content": REALTIME_REFUSAL_MESSAGE},
+                ]
+                self._trim_history()
+                total_s = time.perf_counter() - turn_start
+                self.last_turn_metrics = {
+                    "request_id": request_id,
+                    "generations": 0,
+                    "attach_tools": False,
+                    "route_reason": "realtime_guard",
+                    "tool_calls_count": 0,
+                    "tool_exec_s": 0.0,
+                    "llm_total_s": 0.0,
+                    "load_s": 0.0,
+                    "prompt_eval_s": 0.0,
+                    "prompt_eval_tokens": 0,
+                    "eval_s": 0.0,
+                    "eval_tokens": 0,
+                    "total_s": round(total_s, 3),
+                }
+                if os.getenv("DEBUG_LLM") == "1":
+                    print(
+                        f"[DEBUG_LLM] req={request_id} route attach_tools=False reason=realtime_guard\n"
+                        f"[DEBUG_LLM] turn_summary req={request_id} generations=0 attach_tools=False "
+                        f"tool_calls=0 tool_exec=0.00s llm=0.00s total={total_s:.2f}s"
+                    )
+                return REALTIME_REFUSAL_MESSAGE
 
             route = route_query(
                 query=query,
