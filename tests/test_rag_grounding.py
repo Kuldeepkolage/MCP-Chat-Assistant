@@ -8,7 +8,9 @@ from core.chat import TOOL_SYSTEM_PROMPT
 from core.grounding import (
     GROUNDING_NOTE,
     NO_RESULTS_MESSAGE,
+    PRACTICE_QUESTIONS_NOTE,
     bayes_ppv,
+    chunks_look_like_question_list,
     find_ungrounded_numbers,
     format_kb_sources,
     safe_eval_arithmetic,
@@ -164,3 +166,35 @@ def test_format_kb_sources_deterministic_and_empty_when_no_results():
         format_kb_sources([{"tool_name": "search_knowledge_base", "content": payload}])
         == "Sources: AIDS2.pdf (chunk 2), Brief.pdf (chunk 0)"
     )
+
+
+def test_question_list_heuristic_fires_on_bayes_chunks_and_not_on_worked_solution():
+    import json
+
+    bayes_chunks = [
+        {
+            "source": "AIDS2 Question Bank for finals.pdf",
+            "chunk_index": 0,
+            "text": "Question Bank\nModule 1 Uncertainty\n1 Given below probability distribution, find P(~ Cavity | Toothache)",
+        },
+        {
+            "source": "AIDS2 Question Bank for finals.pdf",
+            "chunk_index": 2,
+            "text": "8 Accuracy of a medical test for diabetes detection is 99%. Diabetes affects 1 in 10,000 people. Use Baye's theorem to calculate the probability.",
+        },
+    ]
+    assert chunks_look_like_question_list(
+        [{"tool_name": "search_knowledge_base", "content": json.dumps(bayes_chunks)}]
+    ) is True
+
+    worked_chunks = [
+        {
+            "source": "notes.md",
+            "chunk_index": 0,
+            "text": "Worked example: Step 1: P(D) = 0.0001. Answer: P(D|+) = 0.0098.",
+        }
+    ]
+    assert chunks_look_like_question_list(
+        [{"tool_name": "search_knowledge_base", "content": json.dumps(worked_chunks)}]
+    ) is False
+    assert "practice questions" in PRACTICE_QUESTIONS_NOTE.lower()

@@ -117,6 +117,57 @@ def find_ungrounded_numbers(
     return ungrounded
 
 
+PRACTICE_QUESTIONS_NOTE = (
+    "Note: the retrieved passages are practice questions; "
+    "your knowledge base has no worked solution for this."
+)
+
+_QUESTION_NUM_RE = re.compile(
+    r"(?:^|\n|\s)(?:Q\.?\s*\d+|\d+\s+[A-Z]|\d+[.)]|\(?[ivx]+\)|[a-e]\))",
+    re.MULTILINE,
+)
+_IMPERATIVE_STEM_RE = re.compile(
+    r"\b(?:find|explain|justify|calculate|list|discuss|compare|derive|illustrate|"
+    r"elaborate|define|state|describe|write|what|which|how|use\s+baye)\b",
+    re.IGNORECASE,
+)
+_SOLUTION_MARKER_RE = re.compile(
+    r"\b(?:worked\s+solution|worked\s+example|solution\s*:|answer\s*:|proof\s*:|step\s+1\s*:)\b",
+    re.IGNORECASE,
+)
+
+
+def chunks_look_like_question_list(tool_messages: Iterable[dict[str, Any]]) -> bool:
+    """Return True when all retrieved KB chunks look like exam/practice questions with no worked solution."""
+    texts: list[str] = []
+    for msg in tool_messages:
+        if msg.get("tool_name") != "search_knowledge_base":
+            continue
+        raw = (msg.get("content") or "").strip()
+        if not raw or raw == NO_RESULTS_MESSAGE or not raw.startswith("["):
+            continue
+        try:
+            items = json.loads(raw)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(items, list):
+            for item in items:
+                if isinstance(item, dict) and isinstance(item.get("text"), str) and item["text"].strip():
+                    texts.append(item["text"])
+
+    if not texts:
+        return False
+
+    for txt in texts:
+        if _SOLUTION_MARKER_RE.search(txt):
+            return False
+        has_q_marker = bool(_QUESTION_NUM_RE.search(txt)) or ("?" in txt) or ("question bank" in txt.lower())
+        has_stem = bool(_IMPERATIVE_STEM_RE.search(txt))
+        if not (has_q_marker and has_stem):
+            return False
+    return True
+
+
 def format_kb_sources(tool_messages: Iterable[dict[str, Any]]) -> str:
     """Build a deterministic 'Sources: <file> (chunk n)' line from search_knowledge_base results."""
     entries: list[str] = []
