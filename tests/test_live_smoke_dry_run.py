@@ -1,6 +1,11 @@
 import subprocess
 import sys
 from pathlib import Path
+from unittest.mock import patch
+
+import pytest
+
+from scripts.live_smoke import _make_dry_run_ollama, run_live_smoke
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 LIVE_SMOKE_SCRIPT = REPO_ROOT / "scripts" / "live_smoke.py"
@@ -8,6 +13,7 @@ LIVE_SMOKE_SCRIPT = REPO_ROOT / "scripts" / "live_smoke.py"
 
 def test_live_smoke_dry_run_completes_all_10_turns(tmp_path: Path):
     out_md = tmp_path / "live_smoke_dry_run.md"
+    archive_dir = tmp_path / "smoke_archive"
     proc = subprocess.run(
         [
             sys.executable,
@@ -17,6 +23,8 @@ def test_live_smoke_dry_run_completes_all_10_turns(tmp_path: Path):
             "1.0",
             "--output",
             str(out_md),
+            "--archive-dir",
+            str(archive_dir),
         ],
         cwd=str(REPO_ROOT),
         capture_output=True,
@@ -24,8 +32,14 @@ def test_live_smoke_dry_run_completes_all_10_turns(tmp_path: Path):
         timeout=60,
     )
     assert proc.returncode == 0, f"stderr={proc.stderr}\nstdout={proc.stdout}"
+    assert "[RAM CHECK]" in proc.stdout
     assert out_md.exists()
+    assert not (tmp_path / "live_smoke_partial.md").exists()
+    archived = list(archive_dir.glob("*.md"))
+    assert len(archived) == 1
+
     content = out_md.read_text(encoding="utf-8")
+    assert "- Timestamp: `" in content
     assert "Turns completed: `10/10`" in content
     assert "| `realtime_guard` | False | 0 |" in content
     assert "| `verbatim_doc_read` | False | 0 |" in content
@@ -34,3 +48,42 @@ def test_live_smoke_dry_run_completes_all_10_turns(tmp_path: Path):
     assert "| PASS |" in content
     assert "FAIL" not in content
     assert "| # | Query | Route |" in proc.stdout
+
+
+@pytest.mark.asyncio
+async def test_live_smoke_abort_writes_partial_and_preserves_complete_file(tmp_path: Path, capsys):
+    complete_md = tmp_path / "live_smoke_results.md"
+    complete_md.write_text("# Previous Complete Run\n- Turns completed: `10/10`\n", encoding="utf-8")
+    partial_md = tmp_path / "live_smoke_partial.md"
+    archive_dir = tmp_path / "smoke_archive"
+
+    # Initial check (7.06 GB -> triggers < 8 GB warning), turn 1 before (7.06), turn 1 after (0.39), turn 2 before (0.39 -> abort)
+    ram_seq = iter([
+        (15.69, 8.63, 7.06),
+        (15.69, 8.63, 7.06),
+        (15.69, 15.30, 0.39),
+        (15.69, 15.30, 0.39),
+    ])
+
+    with (
+        patch("scripts.live_smoke.get_ram_gb", side_effect=lambda: next(ram_seq, (15.69, 15.30, 0.39))),
+        patch("core.ollama_service.ollama.chat", side_effect=_make_dry_run_ollama()),
+        patch("scripts.live_smoke.subprocess.check_output", return_value="NAME SIZE PROCESSOR\nllama3.1 5.3 GB 100% GPU"),
+    ):
+        await run_live_smoke(
+            output_path=complete_md,
+            ram_guard_gb=1.0,
+            num_predict=180,
+            dry_run=False,
+            archive_dir=archive_dir,
+            partial_output_path=partial_md,
+        )
+
+    out = capsys.readouterr().out
+    assert "[RAM WARNING]" in out
+    assert "Turns completed: `10/10`" in complete_md.read_text(encoding="utf-8")
+    assert partial_md.exists()
+    partial_text = partial_md.read_text(encoding="utf-8")
+    assert "Turns completed: `1/10`" in partial_text
+    assert "**RAM Guard**: Aborted before turn 2" in partial_text
+    assert len(list(archive_dir.glob("*.md"))) == 1

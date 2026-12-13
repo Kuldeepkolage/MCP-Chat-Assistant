@@ -7,6 +7,7 @@ __pycache__
 *.log
 logs/
 local_notes/
+docs/live_smoke_partial.md
 data/index/
 data/docs/*
 !data/docs/AIDS2 Question Bank for finals.pdf

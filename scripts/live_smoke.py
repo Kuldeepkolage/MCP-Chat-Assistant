@@ -7,11 +7,13 @@ Usage:
 import argparse
 import asyncio
 import ctypes
+from datetime import datetime
 import os
 import subprocess
 import sys
 from contextlib import nullcontext
 from pathlib import Path
+from typing import Optional
 from unittest.mock import patch
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -127,14 +129,26 @@ async def run_live_smoke(
     ram_guard_gb: float = 1.0,
     num_predict: int = 180,
     dry_run: bool = False,
+    archive_dir: Optional[Path] = None,
+    partial_output_path: Optional[Path] = None,
 ) -> None:
     os.environ["DEBUG_LLM"] = "1"
     model = os.getenv("OLLAMA_MODEL", "llama3.1")
     llm = OllamaService(model=model, keep_alive=os.getenv("OLLAMA_KEEP_ALIVE", "10m"))
     server_script = str(REPO_ROOT / "mcp_server.py")
 
+    total_ram, used_ram, avail_ram = get_ram_gb()
+    print(f"[RAM CHECK] Total: {total_ram:.2f} GB | Used: {used_ram:.2f} GB | Available: {avail_ram:.2f} GB")
+    if avail_ram < 8.0:
+        print(
+            f"[RAM WARNING] Available RAM is {avail_ram:.2f} GB (< 8.00 GB). "
+            "Loading llama3.1 uses ~6.7 GB; close Chrome/IDE or pass --ram-guard-gb 0.3."
+        )
+
     rows: list[dict] = []
-    aborted_reason: str | None = None
+    aborted_reason: Optional[str] = None
+    run_timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    archive_stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
 
     patch_ctx = (
         patch("core.ollama_service.ollama.chat", side_effect=_make_dry_run_ollama())
@@ -215,6 +229,7 @@ async def run_live_smoke(
         lines = [
             "# Live Smoke Test Results",
             "",
+            f"- Timestamp: `{run_timestamp}`",
             f"- Model: `{model}` (`num_predict={num_predict}`, `ram_guard_gb={ram_guard_gb}`)",
             f"- Turns completed: `{len(rows)}/{len(SMOKE_TURNS)}`",
         ]
@@ -240,10 +255,23 @@ async def run_live_smoke(
         lines.extend(["", "## `ollama ps`", "", "```text", ps_out, "```", ""])
 
         report_text = "\n".join(lines)
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        output_path.write_text(report_text, encoding="utf-8")
+        is_complete = (len(rows) == len(SMOKE_TURNS)) and not aborted_reason
+        target_path = (
+            output_path
+            if is_complete
+            else (partial_output_path or output_path.with_name("live_smoke_partial.md"))
+        )
+        target_path.parent.mkdir(parents=True, exist_ok=True)
+        target_path.write_text(report_text, encoding="utf-8")
+
+        resolved_archive_dir = archive_dir or (REPO_ROOT / "logs" / "smoke")
+        resolved_archive_dir.mkdir(parents=True, exist_ok=True)
+        archive_path = resolved_archive_dir / f"{archive_stamp}.md"
+        archive_path.write_text(report_text, encoding="utf-8")
+
         print("\n" + report_text)
-        print(f"Wrote live smoke report to {output_path}")
+        print(f"Wrote {'complete' if is_complete else 'partial'} live smoke report to {target_path}")
+        print(f"Archived live smoke run to {archive_path}")
 
 
 def main() -> None:
@@ -268,6 +296,11 @@ def main() -> None:
         help="Max tokens to generate per turn.",
     )
     parser.add_argument(
+        "--archive-dir",
+        default=str(REPO_ROOT / "logs" / "smoke"),
+        help="Directory for timestamped smoke run archives.",
+    )
+    parser.add_argument(
         "--dry-run",
         action="store_true",
         help="Run the 10-turn sequence using a fake Ollama service (offline, no real model).",
@@ -279,6 +312,7 @@ def main() -> None:
             ram_guard_gb=args.ram_guard_gb,
             num_predict=args.num_predict,
             dry_run=args.dry_run,
+            archive_dir=Path(args.archive_dir),
         )
     )
 
