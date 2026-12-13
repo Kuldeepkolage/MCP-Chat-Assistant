@@ -14,8 +14,10 @@ from core.grounding import (
 )
 from core.ollama_service import OllamaService
 from core.router import (
+    CONTINUE_COMPLETE_MESSAGE,
     MEMORY_HONESTY_MESSAGE,
     REALTIME_REFUSAL_MESSAGE,
+    is_bare_continue_query,
     is_memory_persistence_query,
     is_realtime_query,
     match_imperative_doc_read,
@@ -104,6 +106,7 @@ class Chat:
         )
         self.messages: list = []
         self._active_request_id: Optional[str] = None
+        self._last_reply_truncated: bool = False
         self.last_turn_metrics: dict[str, Any] = {}
         self.last_turn_tool_messages: list[dict[str, str]] = []
 
@@ -196,7 +199,39 @@ class Chat:
                 except Exception:
                     available_doc_ids = []
 
+            if not is_command and is_bare_continue_query(query) and not self._last_reply_truncated:
+                self._last_reply_truncated = False
+                self.messages = self.messages[:history_checkpoint] + [
+                    {"role": "user", "content": query},
+                    {"role": "assistant", "content": CONTINUE_COMPLETE_MESSAGE},
+                ]
+                self._trim_history()
+                total_s = time.perf_counter() - turn_start
+                self.last_turn_metrics = {
+                    "request_id": request_id,
+                    "generations": 0,
+                    "attach_tools": False,
+                    "route_reason": "continue_complete_guard",
+                    "tool_calls_count": 0,
+                    "tool_exec_s": 0.0,
+                    "llm_total_s": 0.0,
+                    "load_s": 0.0,
+                    "prompt_eval_s": 0.0,
+                    "prompt_eval_tokens": 0,
+                    "eval_s": 0.0,
+                    "eval_tokens": 0,
+                    "total_s": round(total_s, 3),
+                }
+                if os.getenv("DEBUG_LLM") in {"1", "2"}:
+                    print(
+                        f"[DEBUG_LLM] req={request_id} route attach_tools=False reason=continue_complete_guard\n"
+                        f"[DEBUG_LLM] turn_summary req={request_id} generations=0 attach_tools=False "
+                        f"tool_calls=0 tool_exec=0.00s llm=0.00s total={total_s:.2f}s"
+                    )
+                return CONTINUE_COMPLETE_MESSAGE
+
             if not is_command and is_realtime_query(query):
+                self._last_reply_truncated = False
                 self.messages = self.messages[:history_checkpoint] + [
                     {"role": "user", "content": query},
                     {"role": "assistant", "content": REALTIME_REFUSAL_MESSAGE},
@@ -227,6 +262,7 @@ class Chat:
                 return REALTIME_REFUSAL_MESSAGE
 
             if not is_command and is_memory_persistence_query(query):
+                self._last_reply_truncated = False
                 self.messages = self.messages[:history_checkpoint] + [
                     {"role": "user", "content": query},
                     {"role": "assistant", "content": MEMORY_HONESTY_MESSAGE},
@@ -264,6 +300,7 @@ class Chat:
                         missing_docs.append(imperative_doc)
 
             if not is_command and missing_docs and available_doc_ids:
+                self._last_reply_truncated = False
                 missing_str = ", ".join(missing_docs)
                 avail_str = ", ".join(available_doc_ids)
                 noun = "Document" if len(missing_docs) == 1 else "Documents"
@@ -304,6 +341,7 @@ class Chat:
                     None,
                 )
                 if matched_id:
+                    self._last_reply_truncated = False
                     tool_t0 = time.perf_counter()
                     tool_msgs = await ToolManager.execute_tool_requests(
                         self.clients,
@@ -474,10 +512,13 @@ class Chat:
                     continue
 
                 final_text_response = self.llm_service.text_from_message(response)
-                if call_m.get("done_reason") == "length" and final_text_response:
+                is_truncated = (call_m.get("done_reason") == "length") and bool(final_text_response)
+                self._last_reply_truncated = is_truncated
+                if is_truncated:
                     final_text_response = f"{final_text_response.rstrip()}\n\n{TRUNCATION_NOTE}"
                 break
             else:
+                self._last_reply_truncated = False
                 final_text_response = (
                     f"Stopped after reaching the maximum of {self.max_iterations} "
                     "tool-calling iterations without a final response."

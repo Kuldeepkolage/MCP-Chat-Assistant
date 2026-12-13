@@ -124,6 +124,19 @@ def is_memory_persistence_query(query: str) -> bool:
     return any(pat.search(text) for pat in _MEMORY_PERSISTENCE_PATTERNS)
 
 
+CONTINUE_COMPLETE_MESSAGE = "My last answer was complete. Tell me what you want more detail on."
+
+_BARE_CONTINUE_RE = re.compile(
+    r"^\s*(?:please\s+)?(?:continue|go\s+on|keep\s+going|more|go\s+ahead|carry\s+on|tell\s+me\s+more)(?:\s+please)?\s*[.?!]?\s*$",
+    re.IGNORECASE,
+)
+
+
+def is_bare_continue_query(query: str) -> bool:
+    """Return True ONLY when the whole message is a bare continuation request with no new content."""
+    return bool(_BARE_CONTINUE_RE.match((query or "").strip()))
+
+
 _IMPERATIVE_READ_RE = re.compile(
     r"^\s*(?:(?:please|kindly)\s+)?(?:(?:can|could|would)\s+you\s+(?:please\s+)?)?"
     r"(?:read|show(?:\s+me)?|open|print|display)\s+"
