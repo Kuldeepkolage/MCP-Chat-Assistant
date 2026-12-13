@@ -48,7 +48,7 @@ async def test_mcp_e2e_on_temp_docs_copy_read_edit_missing_invalid_args(tmp_path
     env["DOCS_DIR"] = str(temp_docs)
 
     fake_responses = [
-        # 1. Read deposition.md
+        # 1. Read deposition.md via model-directed tool call
         make_tool_call_response("read_doc_contents", {"doc_id": "deposition.md"}),
         make_text_response("Read deposition.md."),
         # 2. Edit plan.md then read back
@@ -83,7 +83,7 @@ async def test_mcp_e2e_on_temp_docs_copy_read_edit_missing_invalid_args(tmp_path
             llm_service=OllamaService("llama3.1"),
         )
         with patch("core.ollama_service.ollama.chat", side_effect=fake_ollama):
-            assert "deposition" in await chat.run("Read deposition.md")
+            assert "deposition" in await chat.run("Read deposition.md using the tool")
 
             assert "verification" in await chat.run("Edit plan.md to change implementation to verification and read plan.md")
             assert any("verification" in m["content"] for m in chat.last_turn_tool_messages)

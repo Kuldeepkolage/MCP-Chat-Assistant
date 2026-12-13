@@ -8,7 +8,12 @@ from typing import Any, Callable, Optional
 
 from core.grounding import find_ungrounded_numbers, format_kb_sources
 from core.ollama_service import OllamaService
-from core.router import REALTIME_REFUSAL_MESSAGE, is_realtime_query, route_query
+from core.router import (
+    REALTIME_REFUSAL_MESSAGE,
+    is_realtime_query,
+    match_imperative_doc_read,
+    route_query,
+)
 from core.tools import ToolManager
 from mcp_client import MCPClient
 
@@ -21,6 +26,7 @@ DEFAULT_SYSTEM_PROMPT = (
 TOOL_SYSTEM_SUFFIX = (
     "Tool and knowledge-base rules:\n"
     "- Use read_doc_contents or edit_document only for named documents not already provided in context.\n"
+    "- For document questions, use ONLY the returned document text and do not add or invent outside details.\n"
     "- Use search_knowledge_base for facts from the loaded knowledge base (prefer top_k=3).\n"
     "- For knowledge-base answers: use only retrieved chunks, separate document facts from general background, "
     "never invent numbers, and state explicitly which values are missing if a calculation lacks inputs. "
@@ -192,6 +198,57 @@ class Chat:
                         f"tool_calls=0 tool_exec=0.00s llm=0.00s total={total_s:.2f}s"
                     )
                 return REALTIME_REFUSAL_MESSAGE
+
+            imperative_doc = match_imperative_doc_read(query)
+            if not is_command and imperative_doc and available_doc_ids:
+                matched_id = next(
+                    (d for d in available_doc_ids if d.lower() == imperative_doc.lower()),
+                    None,
+                )
+                if matched_id:
+                    tool_t0 = time.perf_counter()
+                    tool_msgs = await ToolManager.execute_tool_requests(
+                        self.clients,
+                        response=None,
+                        tool_calls_override=[
+                            {"function": {"name": "read_doc_contents", "arguments": {"doc_id": matched_id}}}
+                        ],
+                    )
+                    tool_exec_s = time.perf_counter() - tool_t0
+                    self.last_turn_tool_messages = list(tool_msgs)
+                    raw_text = tool_msgs[0]["content"] if tool_msgs else ""
+                    if len(raw_text) > 4000:
+                        verbatim = f"{raw_text[:4000]}\n\n[truncated, {len(raw_text)} characters total]"
+                    else:
+                        verbatim = raw_text
+                    self.messages = self.messages[:history_checkpoint] + [
+                        {"role": "user", "content": query},
+                        {"role": "assistant", "content": verbatim},
+                    ]
+                    self._trim_history()
+                    total_s = time.perf_counter() - turn_start
+                    self.last_turn_metrics = {
+                        "request_id": request_id,
+                        "generations": 0,
+                        "attach_tools": False,
+                        "route_reason": "verbatim_doc_read",
+                        "tool_calls_count": 1,
+                        "tool_exec_s": round(tool_exec_s, 3),
+                        "llm_total_s": 0.0,
+                        "load_s": 0.0,
+                        "prompt_eval_s": 0.0,
+                        "prompt_eval_tokens": 0,
+                        "eval_s": 0.0,
+                        "eval_tokens": 0,
+                        "total_s": round(total_s, 3),
+                    }
+                    if os.getenv("DEBUG_LLM") in {"1", "2"}:
+                        print(
+                            f"[DEBUG_LLM] req={request_id} route attach_tools=False reason=verbatim_doc_read doc={matched_id}\n"
+                            f"[DEBUG_LLM] turn_summary req={request_id} generations=0 attach_tools=False "
+                            f"tool_calls=1 tool_exec={tool_exec_s:.2f}s llm=0.00s total={total_s:.2f}s"
+                        )
+                    return verbatim
 
             route = route_query(
                 query=query,

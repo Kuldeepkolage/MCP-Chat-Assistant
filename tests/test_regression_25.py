@@ -192,18 +192,12 @@ async def test_reg_08_09_10_11_mcp_read_missing_edit_and_persist():
     chat = CliChat(doc_client=client, clients={"doc_client": client}, llm_service=OllamaService("llama3.1"))
 
     responses = [
-        # 8. Read deposition.md
-        make_tool_call_response("read_doc_contents", {"doc_id": "deposition.md"}),
-        make_text_response("Angela Smith, P.E."),
-        # 9. Missing document -> graceful error, app keeps running
+        # 9. Missing document -> graceful error, app keeps running (via model tool call)
         make_tool_call_response("read_doc_contents", {"doc_id": "missing.md"}),
         make_text_response("missing.md was not found."),
         # 10. Edit plan.md
         make_tool_call_response("edit_document", {"doc_id": "plan.md", "old_str": "implementation", "new_str": "rollout"}),
         make_text_response("Updated plan.md."),
-        # 11. Read plan.md -> change persists
-        make_tool_call_response("read_doc_contents", {"doc_id": "plan.md"}),
-        make_text_response("The plan outlines rollout."),
     ]
     idx = 0
 
@@ -214,12 +208,17 @@ async def test_reg_08_09_10_11_mcp_read_missing_edit_and_persist():
         return r
 
     with patch("core.ollama_service.ollama.chat", side_effect=fake_ollama):
+        # 8. Read deposition.md -> deterministic verbatim read (0 generations)
         assert "Angela Smith" in await chat.run("Read deposition.md")
-        assert "not found" in await chat.run("Read missing.md")
+        assert chat.last_turn_metrics["generations"] == 0
+        # 9. Missing document via model tool call
+        assert "not found" in await chat.run("What does missing.md say?")
         assert "Tool error:" in chat.last_turn_tool_messages[0]["content"]
+        # 10. Edit plan.md
         assert "Updated" in await chat.run("Edit plan.md to replace implementation with rollout")
+        # 11. Read plan.md -> deterministic verbatim read shows persisted edit
         assert "rollout" in await chat.run("Read plan.md")
-        assert "rollout" in chat.last_turn_tool_messages[0]["content"]
+        assert chat.last_turn_metrics["generations"] == 0
 
     assert all(m.get("role") != "tool" for m in chat.messages)
 
@@ -288,7 +287,7 @@ async def test_reg_16_to_25_safety_state_mixed_unavailable_empty_restart():
     # 17. Prose-embedded JSON does not execute
     prose = 'Here is JSON: {"name": "read_doc_contents", "arguments": {"doc_id": "deposition.md"}}'
     with patch("core.ollama_service.ollama.chat", return_value=make_text_response(prose)):
-        ans17 = await chat.run("Read deposition.md")
+        ans17 = await chat.run("Summarize deposition.md")
     assert ans17 == prose
 
     # 18 & 19. Consecutive questions + timeout rollback

@@ -67,6 +67,18 @@ def is_realtime_query(query: str) -> bool:
     return any(pat.search(text) for pat in _REALTIME_PATTERNS)
 
 
+_IMPERATIVE_READ_RE = re.compile(
+    r"^\s*(?:please\s+|can\s+you\s+|could\s+you\s+)?(?:read|show(?:\s+me)?|open|print|display)\s+(?:the\s+(?:file|doc|document)\s+)?@?([\w.-]+\.(?:md|txt|pdf|docx))\s*[.?!]?\s*$",
+    re.IGNORECASE,
+)
+
+
+def match_imperative_doc_read(query: str) -> Optional[str]:
+    """Return the document filename if query is a pure imperative read/show/open/print/display command."""
+    m = _IMPERATIVE_READ_RE.match((query or "").strip())
+    return m.group(1) if m else None
+
+
 @dataclass(frozen=True)
 class RouteDecision:
     """Deterministic pre-model routing decision."""
