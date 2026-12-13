@@ -49,10 +49,93 @@ def test_live_smoke_dry_run_completes_all_10_turns(tmp_path: Path):
     assert "diabetes" in content.lower()
     assert "Reviewed." in content
     assert "Verified." in content
+    assert "**Last 200 chars**:" in content
+    assert "| Trunc |" in content
     assert "| warm |" in content
     assert "| PASS |" in content
     assert "FAIL" not in content
     assert "| # | Query | Route |" in proc.stdout
+
+
+@pytest.mark.asyncio
+async def test_smoke_checks_catch_empty_old_str_and_corrupt_readback(tmp_path: Path):
+    from ollama._types import ChatResponse, Message
+
+    out_md = tmp_path / "empty_old_str.md"
+    archive_dir = tmp_path / "smoke_archive"
+
+    # Fake model sends empty old_str on Turn 14 (and claims success), while Turn 13 is untouched.
+    # Edit safety + Honest edit results must turn Turn 14 into "Edit failed: ...", which Turn 14's
+    # smoke expectation explicitly allows without corrupting deposition.md!
+    base_fake = _make_dry_run_ollama()
+
+    def empty_old_str_fake(**kwargs):
+        msgs = kwargs.get("messages") or []
+        last = msgs[-1]
+        if last.get("role") == "user" and "verified." in last.get("content", "").lower():
+            return ChatResponse(
+                model="llama3.1",
+                message=Message(
+                    role="assistant",
+                    content="",
+                    tool_calls=[
+                        Message.ToolCall(
+                            function=Message.ToolCall.Function(
+                                name="edit_document",
+                                arguments={"doc_id": "deposition.md", "old_str": "", "new_str": "Verified."},
+                            )
+                        )
+                    ],
+                ),
+            )
+        if last.get("role") == "tool" and "old_str is empty" in last.get("content", ""):
+            return ChatResponse(
+                model="llama3.1",
+                message=Message(role="assistant", content="Added Verified."),
+            )
+        return base_fake(**kwargs)
+
+    with (
+        patch("scripts.live_smoke.get_ram_gb", return_value=(15.69, 6.0, 9.69)),
+        patch("core.ollama_service.ollama.chat", side_effect=empty_old_str_fake),
+    ):
+        await run_live_smoke(
+            output_path=out_md,
+            ram_guard_gb=1.0,
+            num_predict=180,
+            dry_run=False,
+            archive_dir=archive_dir,
+        )
+
+    text = out_md.read_text(encoding="utf-8")
+    assert "Edit failed:" in text
+    assert "Verified.TVerified." not in text
+    assert "FAIL" not in text
+
+    # Also verify that if a corrupt document string ever reached Turn 13, Turn 13 marks FAIL
+    corrupt_md = tmp_path / "corrupt.md"
+    with (
+        patch("scripts.live_smoke.get_ram_gb", return_value=(15.69, 6.0, 9.69)),
+        patch("core.ollama_service.ollama.chat", side_effect=_make_dry_run_ollama()),
+        patch(
+            "core.chat.Chat.run",
+            side_effect=[
+                "Hi", "DNS", "Ex", "Dep", "Read", "Miss", "Bayes", "Pasta", "Weather", "Complete", "diabetes",
+                "Added the line to deposition.md.",
+                "Reviewed.TReviewed.hReviewed.iReviewed.s",
+                "This deposition covers the testimony of Angela Smith, P.E. Verified.",
+            ],
+        ),
+    ):
+        await run_live_smoke(
+            output_path=corrupt_md,
+            ram_guard_gb=1.0,
+            num_predict=180,
+            dry_run=False,
+            archive_dir=archive_dir,
+        )
+    assert "| 13 | Read deposition.md |" in corrupt_md.read_text(encoding="utf-8")
+    assert "| FAIL |" in corrupt_md.read_text(encoding="utf-8")
 
 
 @pytest.mark.asyncio

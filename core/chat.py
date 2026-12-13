@@ -683,6 +683,7 @@ class Chat:
                 "prompt_eval_tokens": prompt_eval_tokens,
                 "eval_s": round(eval_s, 3),
                 "eval_tokens": eval_tokens,
+                "truncated": bool(self._last_reply_truncated),
                 "total_s": round(total_s, 3),
             }
             if os.getenv("DEBUG_LLM") in {"1", "2"}:

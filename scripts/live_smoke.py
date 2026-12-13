@@ -70,14 +70,20 @@ SMOKE_TURNS = [
         "route": "verbatim_doc_read",
         "tools": False,
         "gens": 0,
-        "expect_substrings": ["Reviewed."],
+        "expect_substrings": [
+            "This deposition covers the testimony of Angela Smith, P.E.",
+            "Reviewed.",
+        ],
     },
     {
         "query": 'add the line "Verified." to deposition.md then Read deposition.md',
         "route": "doc_intent",
         "tools": True,
         "gens": 2,
-        "expect_substrings": ["Verified."],
+        "expect_any_groups": [
+            ["This deposition covers the testimony of Angela Smith, P.E.", "Verified."],
+            ["Edit failed"],
+        ],
     },
 ]
 
@@ -310,6 +316,11 @@ async def run_live_smoke(
                     actual_gens = int(m.get("generations", 0))
                     expected_subs = spec.get("expect_substrings") or []
                     content_ok = all(sub.lower() in answer.lower() for sub in expected_subs)
+                    any_groups = spec.get("expect_any_groups") or []
+                    if any_groups:
+                        content_ok = content_ok and any(
+                            all(sub.lower() in answer.lower() for sub in grp) for grp in any_groups
+                        )
                     passed = (
                         actual_route == spec["route"]
                         and actual_tools == spec["tools"]
@@ -332,11 +343,13 @@ async def run_live_smoke(
                             "ev_s": ev_s,
                             "ev_tok": ev_tok,
                             "tps": round(tps, 2),
+                            "truncated": bool(m.get("truncated", False)),
                             "total_s": m.get("total_s", 0.0),
                             "ram_before_gb": avail_before,
                             "ram_after_gb": avail_after,
                             "status": "PASS" if passed else "FAIL",
                             "answer_preview": answer[:120].replace("\n", " "),
+                            "answer_tail": answer[-200:].replace("\n", " "),
                         }
                     )
     finally:
@@ -360,20 +373,20 @@ async def run_live_smoke(
         lines.extend(
             [
                 "",
-                "| # | Query | Route | Tools | Gens | Temp | Load(s) | PromptEval | Eval | tok/s | Total(s) | RAM Before->After (GB) | Check |",
-                "|---:|---|---|---|---:|---|---:|---:|---:|---:|---:|---|---|",
+                "| # | Query | Route | Tools | Gens | Temp | Trunc | Load(s) | PromptEval | Eval | tok/s | Total(s) | RAM Before->After (GB) | Check |",
+                "|---:|---|---|---|---:|---|---|---:|---:|---:|---:|---:|---|---|",
             ]
         )
         for r in rows:
             lines.append(
                 f"| {r['turn']} | {r['query']} | `{r['route']}` | {r['attach_tools']} | "
-                f"{r['generations']} | {r['temp']} | {r['load_s']:.2f} | "
+                f"{r['generations']} | {r['temp']} | {r['truncated']} | {r['load_s']:.2f} | "
                 f"{r['pe_s']:.2f}s/{r['pe_tok']}tok | {r['ev_s']:.2f}s/{r['ev_tok']}tok | "
                 f"{r['tps']:.2f} | {r['total_s']:.2f} | {r['ram_before_gb']:.2f} -> {r['ram_after_gb']:.2f} | {r['status']} |"
             )
         lines.extend(["", "## Answer Previews", ""])
         for r in rows:
-            lines.append(f"- **Turn {r['turn']}** (`{r['query']}`): {r['answer_preview']}")
+            lines.append(f"- **Turn {r['turn']}** (`{r['query']}`): {r['answer_preview']} | **Last 200 chars**: {r['answer_tail']}")
         lines.extend(["", "## `ollama ps`", "", "```text", ps_out, "```", ""])
 
         report_text = "\n".join(lines)
