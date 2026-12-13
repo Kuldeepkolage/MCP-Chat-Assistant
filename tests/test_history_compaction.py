@@ -57,14 +57,13 @@ async def test_kb_turn_sends_tool_messages_within_turn_and_compacts_after():
     with patch("core.ollama_service.ollama.chat", side_effect=fake_ollama):
         ans1 = await chat.run("According to my knowledge base, explain Bayes' theorem")
         assert "Bayes" in ans1
+        assert "Sources: a.pdf" in ans1
         # Within the turn, iteration 2 received the tool message
         assert any(m.get("role") == "tool" for m in observed_calls[1])
-        # After turn finishes, no tool or tool_calls messages remain in history
+        # After turn finishes, no tool, tool_calls, or Sources line remain in history
         assert len(chat.messages) == 2
         assert chat.messages[0] == {"role": "user", "content": "According to my knowledge base, explain Bayes' theorem"}
-        assert chat.messages[1]["role"] == "assistant"
-        assert chat.messages[1]["content"].startswith("Bayes theorem is in a.pdf.")
-        assert "Sources: a.pdf" in chat.messages[1]["content"]
+        assert chat.messages[1] == {"role": "assistant", "content": "Bayes theorem is in a.pdf."}
         # Next turn does not pay the 1000-token tool payload
         await chat.run("Hello")
         assert not any(m.get("role") == "tool" for m in observed_calls[2])

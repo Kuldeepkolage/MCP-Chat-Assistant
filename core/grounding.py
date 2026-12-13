@@ -169,9 +169,9 @@ def chunks_look_like_question_list(tool_messages: Iterable[dict[str, Any]]) -> b
 
 
 def format_kb_sources(tool_messages: Iterable[dict[str, Any]]) -> str:
-    """Build a deterministic 'Sources: <file> (chunk n)' line from search_knowledge_base results."""
-    entries: list[str] = []
-    seen: set[tuple[str, Optional[int]]] = set()
+    """Build a deterministic 'Sources: <file> (chunk n)' or '(chunks a, b)' line, merged per file."""
+    chunks_by_source: dict[str, list[int]] = {}
+    seen_order: list[str] = []
 
     for msg in tool_messages:
         if msg.get("tool_name") != "search_knowledge_base":
@@ -191,16 +191,25 @@ def format_kb_sources(tool_messages: Iterable[dict[str, Any]]) -> str:
             source = item.get("source")
             if not source:
                 continue
+            src = str(source)
+            if src not in chunks_by_source:
+                chunks_by_source[src] = []
+                seen_order.append(src)
             chunk_idx = item.get("chunk_index")
-            key = (str(source), chunk_idx if isinstance(chunk_idx, int) else None)
-            if key in seen:
-                continue
-            seen.add(key)
-            if isinstance(chunk_idx, int):
-                entries.append(f"{source} (chunk {chunk_idx})")
-            else:
-                entries.append(str(source))
+            if isinstance(chunk_idx, int) and chunk_idx not in chunks_by_source[src]:
+                chunks_by_source[src].append(chunk_idx)
 
-    if not entries:
+    if not seen_order:
         return ""
+
+    entries: list[str] = []
+    for src in seen_order:
+        idxs = chunks_by_source[src]
+        if len(idxs) == 1:
+            entries.append(f"{src} (chunk {idxs[0]})")
+        elif len(idxs) > 1:
+            joined = ", ".join(str(i) for i in idxs)
+            entries.append(f"{src} (chunks {joined})")
+        else:
+            entries.append(src)
     return "Sources: " + ", ".join(entries)

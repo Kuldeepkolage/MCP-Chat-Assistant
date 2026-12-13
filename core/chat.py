@@ -444,15 +444,16 @@ class Chat:
             if chunks_look_like_question_list(self.last_turn_tool_messages) and final_text_response:
                 final_text_response = f"{final_text_response.rstrip()}\n\n{PRACTICE_QUESTIONS_NOTE}"
 
+            history_assistant_text = final_text_response
             sources_line = format_kb_sources(self.last_turn_tool_messages)
             if sources_line and final_text_response:
                 final_text_response = f"{final_text_response.rstrip()}\n\n{sources_line}"
 
             # Compact finished turn: keep only clean user query and final assistant text in history,
-            # dropping intermediate tool_calls, tool results, and one-turn @file <context> wrappers.
+            # dropping intermediate tool_calls, tool results, @file <context> wrappers, and Sources line.
             self.messages = self.messages[:history_checkpoint] + [
                 {"role": "user", "content": query},
-                {"role": "assistant", "content": final_text_response},
+                {"role": "assistant", "content": history_assistant_text},
             ]
             self._trim_history()
 

@@ -158,13 +158,14 @@ def test_format_kb_sources_deterministic_and_empty_when_no_results():
     assert format_kb_sources([{"tool_name": "read_doc_contents", "content": "hello"}]) == ""
 
     payload = (
-        '[{"source": "AIDS2.pdf", "chunk_index": 2, "text": "x"}, '
+        '[{"source": "AIDS2.pdf", "chunk_index": 0, "text": "x"}, '
+        '{"source": "AIDS2.pdf", "chunk_index": 2, "text": "x2"}, '
         '{"source": "AIDS2.pdf", "chunk_index": 2, "text": "dup"}, '
-        '{"source": "Brief.pdf", "chunk_index": 0, "text": "y"}]'
+        '{"source": "Brief.pdf", "chunk_index": 1, "text": "y"}]'
     )
     assert (
         format_kb_sources([{"tool_name": "search_knowledge_base", "content": payload}])
-        == "Sources: AIDS2.pdf (chunk 2), Brief.pdf (chunk 0)"
+        == "Sources: AIDS2.pdf (chunks 0, 2), Brief.pdf (chunk 1)"
     )
 
 
