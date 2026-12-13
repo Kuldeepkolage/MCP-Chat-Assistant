@@ -3,6 +3,7 @@ import math
 from typing import Any, Optional
 import jsonschema
 from mcp.types import TextContent
+from core.grounding import GROUNDING_NOTE, NO_RESULTS_MESSAGE
 from mcp_client import MCPClient
 
 
@@ -298,6 +299,11 @@ class ToolManager:
                 content_text = "\n".join(parts) if parts else "Tool executed successfully."
                 if getattr(tool_output, "isError", False):
                     content_text = f"Tool error: {content_text}"
+                elif tool_name == "search_knowledge_base":
+                    if content_text.strip() == "[]":
+                        content_text = NO_RESULTS_MESSAGE
+                    else:
+                        content_text = f"{content_text}\n\n{GROUNDING_NOTE}"
             except Exception as exc:
                 content_text = f"Error executing tool '{tool_name}': {exc}"
 

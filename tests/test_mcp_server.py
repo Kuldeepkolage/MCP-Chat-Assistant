@@ -84,7 +84,7 @@ def test_search_knowledge_base_returns_ranked_chunks_with_sources(tmp_path: Path
     raw = mcp_server.search_knowledge_base("Ollama tools search documents", top_k=2)
     results = json.loads(raw)
 
-    assert len(results) == 2
+    assert len(results) == 1
     assert results[0]["source"] == "guide.md"
     assert "Ollama" in results[0]["text"]
     assert "score" in results[0]

@@ -1,0 +1,109 @@
+from unittest.mock import AsyncMock
+
+import pytest
+from mcp.types import CallToolResult, TextContent, Tool
+from ollama._types import ChatResponse, Message
+
+from core.grounding import GROUNDING_NOTE, NO_RESULTS_MESSAGE, bayes_ppv, safe_eval_arithmetic
+from core.tools import ToolManager
+from evals.retrieval_eval import build_bm25_retriever
+from rag.chunker import Chunk
+from rag.retriever import BM25Retriever
+
+
+def test_bm25_drops_stopwords_zero_scores_and_relative_tail():
+    chunks = [
+        Chunk("a::0", "a.md", "Diabetes affects 1 in 10000 people with 99% medical test accuracy.", 0, 0, 68),
+        Chunk("b::0", "b.md", "Diabetes screening guidelines and medical follow-up.", 0, 0, 52),
+        Chunk("c::0", "c.md", "Unrelated gardening notes about watering tomatoes in summer.", 0, 0, 58),
+    ]
+    retriever = BM25Retriever(chunks)
+
+    # Pure stopwords -> empty
+    assert retriever.search("How are you", top_k=3) == []
+
+    # Zero-score unrelated chunk is never returned
+    results = retriever.search("diabetes medical test accuracy", top_k=3)
+    sources = [r.source for r in results]
+    assert "a.md" in sources
+    assert "c.md" not in sources
+    assert all(r.score > 0 for r in results)
+
+
+def test_bm25_preserves_diabetes_original_and_paraphrase_and_rejects_nonsense():
+    retriever = build_bm25_retriever(use_tracked_only=True)
+
+    orig = retriever.search(
+        "Accuracy of a medical test for diabetes detection is 99%. Diabetes affects 1 in 10,000 people.",
+        top_k=3,
+    )
+    assert len(orig) >= 1
+    assert any("diabetes" in r.text.lower() for r in orig)
+
+    para = retriever.search("How common is diabetes and how accurate is the test?", top_k=3)
+    assert len(para) >= 1
+    assert any("diabetes" in r.text.lower() for r in para)
+
+    # Off-topic / nonsense / greetings return no chunks
+    assert retriever.search("How are you?", top_k=3) == []
+    assert retriever.search("xyzzy blorf quux plugh", top_k=3) == []
+    assert retriever.search("boiling point of liquid nitrogen in Kelvin", top_k=3) == []
+
+
+async def test_tool_manager_adds_no_results_or_grounding_note_for_kb_search():
+    mock_client = AsyncMock()
+    mock_client.list_tools.return_value = [
+        Tool(
+            name="search_knowledge_base",
+            description="Search KB",
+            inputSchema={
+                "type": "object",
+                "properties": {"query": {"type": "string"}, "top_k": {"type": "integer"}},
+                "required": ["query"],
+            },
+        )
+    ]
+
+    tc = ChatResponse(
+        model="llama3.1",
+        message=Message(
+            role="assistant",
+            content="",
+            tool_calls=[
+                Message.ToolCall(
+                    function=Message.ToolCall.Function(
+                        name="search_knowledge_base",
+                        arguments={"query": "anything", "top_k": 3},
+                    )
+                )
+            ],
+        ),
+    )
+
+    mock_client.call_tool.return_value = CallToolResult(
+        content=[TextContent(type="text", text="[]")],
+        isError=False,
+    )
+    empty_msgs = await ToolManager.execute_tool_requests({"doc_client": mock_client}, tc)
+    assert empty_msgs[0]["content"] == NO_RESULTS_MESSAGE
+
+    mock_client.call_tool.return_value = CallToolResult(
+        content=[TextContent(type="text", text='[{"source": "a.pdf", "text": "fact"}]')],
+        isError=False,
+    )
+    hit_msgs = await ToolManager.execute_tool_requests({"doc_client": mock_client}, tc)
+    assert GROUNDING_NOTE in hit_msgs[0]["content"]
+
+
+def test_deterministic_grounding_helpers():
+    assert safe_eval_arithmetic("(0.99 * 0.0001) / (0.99 * 0.0001 + 0.01 * 0.9999)") == pytest.approx(0.00980392, rel=1e-4)
+    with pytest.raises(ValueError):
+        safe_eval_arithmetic("__import__('os').system('echo hi')")
+
+    missing = bayes_ppv(prevalence=1 / 10000, sensitivity=0.99)
+    assert missing["computable"] is False
+    assert "false_positive_rate (or specificity)" in missing["missing"]
+
+    full = bayes_ppv(prevalence=1 / 10000, sensitivity=0.99, false_positive_rate=0.01)
+    assert full["computable"] is True
+    assert full["ppv"] == pytest.approx(0.00980392, rel=1e-4)

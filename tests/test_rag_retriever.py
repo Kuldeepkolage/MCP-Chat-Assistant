@@ -42,10 +42,10 @@ def test_bm25_search_ranks_relevant_chunk_first():
     retriever = BM25Retriever(make_chunks())
     results = retriever.search("tools resources prompts stdio", top_k=2)
 
-    assert len(results) == 2
+    assert len(results) == 1
     assert all(isinstance(r, RetrievalResult) for r in results)
     assert results[0].source == "mcp.md"
-    assert results[0].score >= results[1].score
+    assert results[0].score > 0
     assert "Model Context Protocol" in results[0].text
 
 
