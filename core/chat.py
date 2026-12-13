@@ -15,14 +15,16 @@ DEFAULT_SYSTEM_PROMPT = (
     "Answer directly using your knowledge and the conversation context."
 )
 
-TOOL_SYSTEM_PROMPT = (
-    "You are a helpful local AI assistant with access to document and knowledge-base tools.\n"
+TOOL_SYSTEM_SUFFIX = (
+    "Tool and knowledge-base rules:\n"
     "- Use read_doc_contents or edit_document only for named documents not already provided in context.\n"
     "- Use search_knowledge_base for facts from the loaded knowledge base (prefer top_k=3).\n"
     "- For knowledge-base answers: use only retrieved chunks, separate document facts from general background, "
     "never invent numbers, and state explicitly which values are missing if a calculation lacks inputs.\n"
     "- Answer general parts of a question directly without mentioning the knowledge base."
 )
+
+TOOL_SYSTEM_PROMPT = f"{DEFAULT_SYSTEM_PROMPT}\n\n{TOOL_SYSTEM_SUFFIX}"
 
 
 class Chat:

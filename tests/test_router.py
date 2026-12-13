@@ -2,7 +2,7 @@ from unittest.mock import AsyncMock, patch
 
 from ollama._types import ChatResponse, Message
 
-from core.chat import Chat, DEFAULT_SYSTEM_PROMPT
+from core.chat import Chat, DEFAULT_SYSTEM_PROMPT, TOOL_SYSTEM_PROMPT
 from core.cli_chat import CliChat
 from core.ollama_service import OllamaService
 from core.router import route_query
@@ -160,3 +160,28 @@ def test_chat_trim_history_preserves_user_boundary():
         {"role": "user", "content": "q2"},
         {"role": "assistant", "content": "a2"},
     ]
+
+
+async def test_system_prompt_prefix_is_stable_across_direct_and_tool_turns():
+    assert TOOL_SYSTEM_PROMPT.startswith(DEFAULT_SYSTEM_PROMPT)
+
+    observed_systems = []
+
+    def fake_ollama(**kwargs):
+        observed_systems.append(kwargs["messages"][0]["content"])
+        return ChatResponse(model="llama3.1", message=Message(role="assistant", content="OK"))
+
+    client = AsyncMock()
+    client.list_tools.return_value = []
+    chat = Chat(llm_service=OllamaService("llama3.1"), clients={"doc_client": client})
+
+    with patch("core.ollama_service.ollama.chat", side_effect=fake_ollama):
+        await chat.run("Hello")
+        await chat.run("According to my knowledge base, explain Bayes")
+        await chat.run("What is DNS?")
+
+    assert len(observed_systems) == 3
+    assert all(s.startswith(DEFAULT_SYSTEM_PROMPT) for s in observed_systems)
+    assert observed_systems[0] == DEFAULT_SYSTEM_PROMPT
+    assert observed_systems[1] == TOOL_SYSTEM_PROMPT
+    assert observed_systems[2] == DEFAULT_SYSTEM_PROMPT
