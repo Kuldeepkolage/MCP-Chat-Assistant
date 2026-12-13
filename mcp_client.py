@@ -71,8 +71,18 @@ class MCPClient:
             return resource.text
 
     async def cleanup(self):
-        await self._exit_stack.aclose()
-        self._session = None
+        try:
+            await self._exit_stack.aclose()
+        except (asyncio.CancelledError, RuntimeError):
+            pass
+        except BaseException as exc:
+            # Suppress anyio TaskGroup/BaseExceptionGroup teardown noise on Ctrl+C
+            if "Group" not in type(exc).__name__ and not isinstance(
+                exc, KeyboardInterrupt
+            ):
+                raise
+        finally:
+            self._session = None
 
     async def __aenter__(self):
         await self.connect()

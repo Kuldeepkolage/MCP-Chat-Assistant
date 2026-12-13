@@ -67,10 +67,16 @@ async def main():
         )
         cli = CliApp(chat)
         await cli.initialize()
-        await cli.run()
+        try:
+            await cli.run()
+        except (KeyboardInterrupt, asyncio.CancelledError):
+            print("\nExiting chat.")
 
 
 if __name__ == "__main__":
     if sys.platform == "win32":
         asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
-    asyncio.run(main())
+    try:
+        asyncio.run(main())
+    except (KeyboardInterrupt, asyncio.CancelledError):
+        print("\nGoodbye!")

@@ -112,7 +112,7 @@ class UnifiedCompleter(Completer):
 
 
 class CliApp:
-    def __init__(self, agent: CliChat):
+    def __init__(self, agent: CliChat, input=None, output=None):
         self.agent = agent
         self.resources = []
         self.prompts = []
@@ -175,6 +175,8 @@ class CliApp:
             complete_while_typing=True,
             complete_in_thread=True,
             auto_suggest=self.command_autosuggester,
+            input=input,
+            output=output,
         )
 
     async def initialize(self):
@@ -229,5 +231,6 @@ class CliApp:
                         pass
                 print(f"\nResponse:\n{response}")
 
-            except KeyboardInterrupt:
+            except (KeyboardInterrupt, EOFError, asyncio.CancelledError):
+                print("\nExiting chat.")
                 break
