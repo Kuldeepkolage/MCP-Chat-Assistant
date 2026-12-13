@@ -1,12 +1,23 @@
 import re
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Iterable, Optional
 
 _KB_INTENT_PATTERNS = (
     re.compile(r"\bknowledge\s*base\b", re.IGNORECASE),
-    re.compile(r"\b(?:my|the|loaded|uploaded)\s+(?:docs|documents|files|notes|pdfs)\b", re.IGNORECASE),
-    re.compile(r"\baccording\s+to\s+(?:my|the)\s+(?:docs?|documents?|files?|notes?|knowledge\s*base)\b", re.IGNORECASE),
-    re.compile(r"\b(?:search|check|look\s+up|find)\s+(?:in\s+)?(?:my|the)\s+(?:docs?|documents?|files?|notes?|knowledge\s*base)\b", re.IGNORECASE),
+    re.compile(r"\bquestion\s*bank\b", re.IGNORECASE),
+    re.compile(
+        r"\b(?:my|the|loaded|uploaded)\s+(?:study\s+|reference\s+|project\s+)?(?:docs|documents|files|notes|pdfs|resume|brief)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\baccording\s+to\s+(?:my|the)\s+(?:docs?|documents?|files?|notes?|pdfs?|resume|knowledge\s*base)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:search|check|look\s+up|find)\s+(?:in\s+)?(?:my|the)\s+(?:study\s+|reference\s+)?(?:docs?|documents?|files?|notes?|pdfs?|resume|knowledge\s*base)\b",
+        re.IGNORECASE,
+    ),
     re.compile(r"\bdata/docs\b", re.IGNORECASE),
 )
 
@@ -63,12 +74,28 @@ def route_query(
     non_injected_files = (mentioned_files | (at_mentions & available_set)) - injected_set
 
     has_doc_action = bool(_DOC_ACTION_RE.search(text))
+    # Also match stem names of available_doc_ids (e.g. "summarize the deposition" -> deposition.md)
+    non_injected_stems = {
+        Path(d).stem.lower()
+        for d in available_set
+        if d not in injected_set and len(Path(d).stem) >= 4
+    }
+    mentions_doc_stem = any(
+        re.search(rf"\b{re.escape(stem)}\b", text, re.IGNORECASE)
+        for stem in non_injected_stems
+    )
+
     # Any non-injected known/named file with or without explicit verb, or explicit doc action
-    # targeting a document/file when not already injected.
+    # targeting a document/file/stem when not already injected.
     has_doc_intent = bool(non_injected_files) or (
         has_doc_action
-        and bool(re.search(r"\b(?:document|doc|file)\b", text, re.IGNORECASE))
-        and not injected_set
+        and (
+            mentions_doc_stem
+            or (
+                bool(re.search(r"\b(?:document|doc|file)\b", text, re.IGNORECASE))
+                and not injected_set
+            )
+        )
     )
 
     # If the user explicitly asks to edit an injected @file, allow doc tools (edit_document)

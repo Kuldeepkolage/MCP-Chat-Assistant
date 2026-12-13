@@ -185,3 +185,68 @@ async def test_system_prompt_prefix_is_stable_across_direct_and_tool_turns():
     assert observed_systems[0] == DEFAULT_SYSTEM_PROMPT
     assert observed_systems[1] == TOOL_SYSTEM_PROMPT
     assert observed_systems[2] == DEFAULT_SYSTEM_PROMPT
+
+
+def test_router_phrasing_audit_52_queries():
+    docs = ["deposition.md", "report.pdf", "financials.docx", "outlook.pdf", "plan.md", "spec.txt"]
+    kb_yes = [
+        "According to my knowledge base, explain Bayes theorem",
+        "What do my notes say about diabetes?",
+        "Check my PDFs for Videowaves openings",
+        "From my documents, what is the probation period?",
+        "Search the question bank for Markov Decision Process",
+        "Summarize the deposition",
+        "Look up MQTT vs COAP in my study files",
+        "Search my knowledge base for Kundali calculators",
+        "What does my resume say about Flutter?",
+        "Check the loaded documents for bug MX-001",
+        "Find in my docs what Napoleon Hill says about power",
+        "In my notes, what is Master Mind?",
+        "Does my knowledge base mention IEEE 802.15.4?",
+        "Search the uploaded PDFs for cyclomatic complexity",
+        "Read deposition.md",
+        "Open report.pdf and tell me what it says",
+        "Edit plan.md to replace implementation with rollout",
+        "Update spec.txt with new requirements",
+        "What is in financials.docx?",
+        "Summarize outlook.pdf",
+        "What is DNS, and also read deposition.md",
+        "Check my files for Kukku Gift paper codes",
+        "According to the documents, what is data refinery?",
+        "Look in data/docs for software testing terms",
+        "Search my PDFs for SRS requirements",
+        "Can you check the question bank for taxonomy vs ontology?",
+    ]
+    kb_no = [
+        "Hello",
+        "How are you?",
+        "Good morning!",
+        "Thanks for the help",
+        "What is TCP?",
+        "What is DNS?",
+        "Explain it with an example",
+        "Why does that happen?",
+        "What is the capital of Japan?",
+        "How does HTTPS work?",
+        "My laptop is slow, what should I check?",
+        "My Python script throws a KeyError",
+        "My Wi-Fi keeps disconnecting on Windows 11",
+        "My friend asked me what REST APIs are",
+        "My phone battery drains fast",
+        "Compare Python lists and tuples",
+        "Write a short poem about rain",
+        "What is 15 percent of 200?",
+        "How do I create a virtual environment in Python?",
+        "Explain Bayes theorem in general",
+        "How is the weather usually in Mumbai in July?",
+        "What does my error message mean: ValueError?",
+        "Help me debug my SQL query",
+        "Tell me a quick fun fact",
+        "Can you summarize what you just said?",
+        "What is the difference between RAM and ROM?",
+    ]
+
+    for q in kb_yes:
+        assert route_query(q, available_doc_ids=docs).attach_tools is True, f"KB miss: {q!r}"
+    for q in kb_no:
+        assert route_query(q, available_doc_ids=docs).attach_tools is False, f"Non-KB miss: {q!r}"
