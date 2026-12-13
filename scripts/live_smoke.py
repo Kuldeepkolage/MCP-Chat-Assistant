@@ -1,4 +1,4 @@
-"""Live-Ollama 10-turn smoke script for manual execution by the user.
+r"""Live-Ollama 10-turn smoke script for manual execution by the user.
 
 Usage:
     .\.venv\Scripts\python.exe scripts\live_smoke.py
