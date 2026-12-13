@@ -159,7 +159,7 @@ All items in `PRESERVE` were verified by the passing test suite (`69 passed, 1 s
 | 9. `scripts/live_smoke.py` | TODO | **DONE** | `e90ad0a` | `scripts/live_smoke.py` (syntax-checked, not run live) |
 | 10. GPU PowerShell helpers | TODO | **DONE** | `9bd8006` | `scripts/start_ollama_gpu.ps1`, `scripts/check_gpu.ps1` |
 | 11. Housekeeping | PARTIAL | **DONE** | `c8bf449` | `*.log` in `.gitignore`, 0 `claude` in source/docs, 10 approved PDFs |
-| 12. Docs, Mermaid, Resume Bullets | TODO | **DONE** | final | `README.md`, `docs/REPAIR_REPORT.md`, `docs/RESUME_BULLETS.md` |
+| 12. Docs, Mermaid, local notes | TODO | **DONE** | final | `README.md`, `docs/REPAIR_REPORT.md` |
 
 ### Round 2 Test Count
 - **Before Round 2**: `69 passed, 1 skipped`
@@ -207,7 +207,7 @@ All items in `PRESERVE` were verified by the passing test suite (`69 passed, 1 s
 | 9. Router review on 32q held-out set | TODO | **DONE** | `test_router` | `test_router_heldout_32_queries`: `32/32` (`100.0%`, `TP=16, TN=16, FP=0, FN=0`) |
 | 10. Keep-alive report | PARTIAL | **DONE** | — | App sends `keep_alive="10m"` (overridable via `OLLAMA_KEEP_ALIVE`; server default is `5m`) |
 | 11. Windows CI workflow + badge | PARTIAL | **DONE** | `ci` | `.github/workflows/tests.yml` (`windows-latest`, Python `3.13`); free for public repos, monthly minute limits for private repos |
-| 12. Docs, `EVAL_REPORT.md`, `RESUME_BULLETS.md` | TODO | **DONE** | final | `README.md`, `docs/REPAIR_REPORT.md`, `docs/RESUME_BULLETS.md` |
+| 12. Docs, `EVAL_REPORT.md` | TODO | **DONE** | final | `README.md`, `docs/REPAIR_REPORT.md`, `docs/EVAL_REPORT.md` |
 
 ### Round 3 Test Count
 - **Before Round 3**: `82 passed, 1 skipped`
@@ -219,7 +219,39 @@ All items in `PRESERVE` were verified by the passing test suite (`69 passed, 1 s
 - `$env:LOCALAPPDATA\Ollama\server.log`: `Iris Xe / Vulkan detected: True`, `ggml-vulkan.dll found: False`, `offloaded 33/33 layers found: False`, `ollama ps shows 100% GPU: False` -> **`RESULT: FAIL`** (because no model is loaded yet and an interactive `ollama serve` terminal logs to stdout/stderr rather than `server.log`).
 
 ### Decisions for You & Not Verified (Needs Your Live Run)
-- **Decisions for you**: (1) `keep_alive="10m"` kept as app default (`OLLAMA_KEEP_ALIVE` overrides; holds ~5.3 GB RAM while idle to avoid ~44s reloads); (2) GitHub Actions CI on `windows-latest` is free for public repos and counts against monthly minutes for private repos; (3) Review draft bullets in `docs/RESUME_BULLETS.md`.
-- **Not verified (needs your live run)**: `scripts/run_live_smoke.ps1` against live `llama3.1` (`docs/live_smoke_results.md` is currently empty), `scripts/start_ollama_gpu.ps1`, and `evals/answer_eval.py` live.
+- **Decisions for you**: (1) `keep_alive="10m"` kept as app default (`OLLAMA_KEEP_ALIVE` overrides; holds ~5.3 GB RAM while idle to avoid ~44s reloads); (2) GitHub Actions CI on `windows-latest` is free for public repos and counts against monthly minutes for private repos; (3) Draft bullets moved to gitignored local folder.
+
+---
+
+## Round 4 (Live Smoke Defect Fixes, Retrieval Investigation & Privacy Re-Check)
+
+### Preflight Checklist (Start of Round 4)
+| Task | Initial | Final | Commit | Named Passing Test / Proof |
+|---|---|---|---|---|
+| 1. Real-time guard + prompt rewording | TODO | **DONE** | `78f73ae` | `tests/test_realtime_guard.py` (3 tests, 15 live + 15 explanatory phrasings, 0 gens) |
+| 2. Deterministic verbatim doc read | TODO | **DONE** | `253a884` | `test_verbatim_read_returns_exact_text_with_zero_generations_and_caps_long_docs`, `test_summarize_doc_stays_model_directed_and_sends_tool_result` |
+| 3. Deterministic missing doc (`@missing` / read) | TODO | **DONE** | `f10418e` | `test_missing_at_file_and_imperative_read_return_deterministic_not_found_zero_gens` |
+| 4. KB question-list heuristic | TODO | **DONE** | `4a8c79f` | `test_question_list_heuristic_fires_on_bayes_chunks_and_not_on_worked_solution` |
+| 5. Merged `Sources:` & omit from history | PARTIAL | **DONE** | `0a86d06` | `test_format_kb_sources_deterministic_and_empty_when_no_results`, `test_kb_turn_sends_tool_messages_within_turn_and_compacts_after` |
+| 6. Retrieval investigation (`q26`/`q50`/near-dup) | TODO | **DONE** | `92cd50c` | `evals/retrieval_eval.py` reports both `strict` and `near_dup_accepted` |
+| 7. `DEBUG_LLM=1` compact vs `DEBUG_LLM=2` full | PARTIAL | **DONE** | `c5fea6a` | `test_debug_llm_1_is_compact_and_debug_llm_2_dumps_messages` |
+| 8. `scripts/live_smoke.py` expectations & dry-run | PARTIAL | **DONE** | `9f64f14` | `test_live_smoke_dry_run_completes_all_10_turns` (`10/10` PASS, exit 0) |
+| 9. GPU & eval PowerShell updates | PARTIAL | **DONE** | `090608e` | All 5 `.ps1` scripts: `0` parse errors; `check_gpu.ps1` -> `RESULT: WARN` when idle |
+| 10. `EVAL_REPORT.md`, `README.md`, move local notes | TODO | **DONE** | final | `docs/EVAL_REPORT.md`, `README.md`, `local_notes/` gitignored |
+| 11. Privacy re-check | TODO | **DONE** | — | `git ls-files data/docs` (10 approved), `git add -A --dry-run` (clean), `git log --all --name-only` (0 non-approved docs) |
+
+### Round 4 Test Count
+- **Before Round 4**: `94 passed, 1 skipped`
+- **After Round 4**: `102 passed, 1 skipped in 74.42s` (`test_live_answer_eval_with_ollama` skipped).
+
+### Retrieval Investigation (`Kukku's Gift.pdf`, `q26`, `q50`, Near-Duplicates)
+- `Kukku's Gift.pdf` is a study guide analyzing the `31922` (May 2024 SE) and `42676` (STQA) exam papers. On `q26`, its chunks match `7–8` query terms (`score=20.17`, `17.26`), whereas the actual May 2024 paper's header chunk at rank 5 (`len=12`, `score=12.87`) only matches `4` terms because `SRS` and `User Interface` appear in separate chunks.
+- On `q50`, the Dec 2022 STQA paper ranks 1st (`score=10.50`) and `Kukku's Gift.pdf` ranks 2nd–3rd (`9.69`, `9.03`).
+- Reporting both `strict` and `near_dup_accepted` (`q28`, `q29`, `q50` allowing either 2022/2023 STQA paper) on the `131`-chunk tracked corpus:
+  - `Baseline (40q strict)`: `Hit@1=97.1%`, `Hit@3=97.1%`, `MRR=0.9765`, `FP=33.3%`.
+  - `Post-tuning (12q, small n=6 in-scope)`: `83.3%` strict vs `100.0%` `near_dup_accepted` (`FP=16.7%`).
+  - `Combined (52q)`: `95.0%` strict (`97.5%` `near_dup_accepted`), `MRR=0.9600` (`0.9800`), `FP=25.0%`.
+
+- **Not verified (needs your live run)**: a fresh post-Round-4 `scripts/run_live_smoke.ps1` run against live `llama3.1` (`docs/live_smoke_results.md` currently holds the pre-Round-4 live run), `scripts/start_ollama_gpu.ps1`, and `evals/answer_eval.py` live.
 
 

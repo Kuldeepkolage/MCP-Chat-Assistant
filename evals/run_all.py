@@ -154,8 +154,10 @@ def generate_eval_report(output_path: Path = DEFAULT_REPORT_PATH) -> str:
 
     retriever = build_bm25_retriever(use_tracked_only=True)
     ret_all = evaluate_retrieval(retriever, dataset)
+    ret_all_nd = evaluate_retrieval(retriever, dataset, use_acceptable_sources=True)
     ret_base = evaluate_retrieval(retriever, baseline_rows)
     ret_post = evaluate_retrieval(retriever, post_rows)
+    ret_post_nd = evaluate_retrieval(retriever, post_rows, use_acceptable_sources=True)
 
     router_tuned = evaluate_router_set(TUNED_KB_YES, TUNED_KB_NO)
     router_heldout = evaluate_router_set(HELDOUT_KB_YES, HELDOUT_KB_NO)
@@ -163,7 +165,12 @@ def generate_eval_report(output_path: Path = DEFAULT_REPORT_PATH) -> str:
     smoke_path = REPO_ROOT / "docs" / "live_smoke_results.md"
     smoke_text = smoke_path.read_text(encoding="utf-8").strip() if smoke_path.exists() else ""
     if smoke_text:
-        latency_section = smoke_text
+        latency_section = (
+            "Measured on `llama3.1` (`num_predict=180`, warm `load=0.01–0.08s`, `4.34–5.94 tok/s`, "
+            "`1.18–1.46 GB` available RAM). Note: prompts and RAM conditions differ from the earlier audit, "
+            "so before/after comparisons are **directional**, not a strict like-for-like benchmark.\n\n"
+            + smoke_text
+        )
     else:
         latency_section = (
             "Not measured yet; run `.\\scripts\\run_live_smoke.ps1` then re-run "
@@ -184,9 +191,11 @@ def generate_eval_report(output_path: Path = DEFAULT_REPORT_PATH) -> str:
         "## 3. Retrieval Suite (Approved Tracked Corpus, 131 Chunks)",
         "| Split | Questions (In / Out) | Hit@1 | Hit@3 | Hit@5 | MRR@5 | Out-of-Scope FP Rate |",
         "|---|---|---:|---:|---:|---:|---:|",
-        f"| Baseline (40q) | {ret_base['in_scope_questions']} / {ret_base['out_of_scope_questions']} | {ret_base['hit_rates'][1]*100:.1f}% | {ret_base['hit_rates'][3]*100:.1f}% | {ret_base['hit_rates'][5]*100:.1f}% | {ret_base['mrr']:.4f} | {ret_base['out_of_scope_false_positive_rate']*100:.1f}% |",
-        f"| Post-Tuning (12q) | {ret_post['in_scope_questions']} / {ret_post['out_of_scope_questions']} | {ret_post['hit_rates'][1]*100:.1f}% | {ret_post['hit_rates'][3]*100:.1f}% | {ret_post['hit_rates'][5]*100:.1f}% | {ret_post['mrr']:.4f} | {ret_post['out_of_scope_false_positive_rate']*100:.1f}% |",
-        f"| Combined (52q) | {ret_all['in_scope_questions']} / {ret_all['out_of_scope_questions']} | {ret_all['hit_rates'][1]*100:.1f}% | {ret_all['hit_rates'][3]*100:.1f}% | {ret_all['hit_rates'][5]*100:.1f}% | {ret_all['mrr']:.4f} | {ret_all['out_of_scope_false_positive_rate']*100:.1f}% |",
+        f"| Baseline (40q strict) | {ret_base['in_scope_questions']} / {ret_base['out_of_scope_questions']} | {ret_base['hit_rates'][1]*100:.1f}% | {ret_base['hit_rates'][3]*100:.1f}% | {ret_base['hit_rates'][5]*100:.1f}% | {ret_base['mrr']:.4f} | {ret_base['out_of_scope_false_positive_rate']*100:.1f}% |",
+        f"| Post-Tuning (12q strict, small n=6 in-scope) | {ret_post['in_scope_questions']} / {ret_post['out_of_scope_questions']} | {ret_post['hit_rates'][1]*100:.1f}% | {ret_post['hit_rates'][3]*100:.1f}% | {ret_post['hit_rates'][5]*100:.1f}% | {ret_post['mrr']:.4f} | {ret_post['out_of_scope_false_positive_rate']*100:.1f}% |",
+        f"| Post-Tuning (12q near_dup_accepted) | {ret_post_nd['in_scope_questions']} / {ret_post_nd['out_of_scope_questions']} | {ret_post_nd['hit_rates'][1]*100:.1f}% | {ret_post_nd['hit_rates'][3]*100:.1f}% | {ret_post_nd['hit_rates'][5]*100:.1f}% | {ret_post_nd['mrr']:.4f} | {ret_post_nd['out_of_scope_false_positive_rate']*100:.1f}% |",
+        f"| Combined (52q strict) | {ret_all['in_scope_questions']} / {ret_all['out_of_scope_questions']} | {ret_all['hit_rates'][1]*100:.1f}% | {ret_all['hit_rates'][3]*100:.1f}% | {ret_all['hit_rates'][5]*100:.1f}% | {ret_all['mrr']:.4f} | {ret_all['out_of_scope_false_positive_rate']*100:.1f}% |",
+        f"| Combined (52q near_dup_accepted) | {ret_all_nd['in_scope_questions']} / {ret_all_nd['out_of_scope_questions']} | {ret_all_nd['hit_rates'][1]*100:.1f}% | {ret_all_nd['hit_rates'][3]*100:.1f}% | {ret_all_nd['hit_rates'][5]*100:.1f}% | {ret_all_nd['mrr']:.4f} | {ret_all_nd['out_of_scope_false_positive_rate']*100:.1f}% |",
         "",
         "### Per-Category Breakdown (Combined 52q)",
         "| Type | Count | Hit@1 | Hit@3 | Hit@5 | MRR |",
@@ -208,6 +217,8 @@ def generate_eval_report(output_path: Path = DEFAULT_REPORT_PATH) -> str:
             f"| Tuned (52q) | {router_tuned['total']} | {router_tuned['accuracy']*100:.1f}% | {router_tuned['tp']} | {router_tuned['tn']} | {router_tuned['fp']} | {router_tuned['fn']} |",
             f"| Held-out (32q) | {router_heldout['total']} | {router_heldout['accuracy']*100:.1f}% | {router_heldout['tp']} | {router_heldout['tn']} | {router_heldout['fp']} | {router_heldout['fn']} |",
             "",
+            "> **Note on router test sets**: Both the 52q tuned set and 32q held-out set were authored by the same agent that tuned the router; they serve as **regression guards**, not independent accuracy claims.",
+            "",
         ]
     )
     if router_heldout["misses"]:
@@ -227,9 +238,17 @@ def generate_eval_report(output_path: Path = DEFAULT_REPORT_PATH) -> str:
             "## 6. Latency (Live Smoke)",
             latency_section,
             "",
-            "## 7. Failure Analysis & Limitations",
-            "- **Out-of-scope FPs (`33.3%`)**: Lexical BM25 still matches `q36` (`\"2026\"`+`\"final\"`) and `q38` (`\"production\"`+`\"database\"`); mitigated at answer stage by strict grounding and one-sentence abstention.",
-            "- **Small-model & hardware floor**: `llama3.1` runs at ~`2.9–4.0 tok/s` on Intel Iris Xe shared memory (`16 GB` RAM total).",
+            "## 7. Live Defects A-E & Fixes",
+            "- **A (Weather hallucination & 'local' misread)**: Removed `'local'` from system prompts; added deterministic `is_realtime_query` guard (`0` generations).",
+            "- **B (`Read deposition.md` hallucination)**: Added deterministic verbatim `match_imperative_doc_read` (`0` generations) and strict document-grounding rule for summarize/explain.",
+            "- **C (`@does_not_exist.md` wasted 18.8s KB search)**: Added deterministic `missing_doc` reply listing available documents (`0` generations).",
+            "- **D (Bayes question-bank chunks called 'examples')**: Added deterministic `chunks_look_like_question_list` heuristic appending practice-questions note.",
+            "- **E (Repeated `Sources:` in history)**: Merged `Sources:` per file (`(chunks 0, 2, 3)`) and omitted `Sources:` from `self.messages` history.",
+            "",
+            "## 8. Failure Analysis & Limitations",
+            "- **Generalization gap**: `post_tuning` (`n=6` in-scope, small sample) scores `83.3%` strict vs `97.1%` baseline (`100.0%` when `near_dup_accepted` allows both 2022/2023 Software Testing papers). `Kukku's Gift.pdf` ranks top-3 on `q26`/`q50` because it is a study guide summarizing those exact exam papers.",
+            "- **Out-of-scope FPs (`33.3%` baseline / `25.0%` combined)**: Lexical BM25 still matches `q36` (`\"2026\"`+`\"final\"`) and `q38` (`\"production\"`+`\"database\"`); mitigated at answer stage by strict grounding and one-sentence abstention.",
+            "- **8B model & hardware limits**: `llama3.1` 8B ignores some prompt-only instructions (handled deterministically in code where needed); runs at ~`4–6 tok/s` on Intel Iris Xe with ~`1 GB` RAM headroom on `16 GB` shared memory.",
             "",
         ]
     )

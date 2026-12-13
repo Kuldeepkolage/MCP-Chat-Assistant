@@ -111,6 +111,7 @@ Optional flags:
 ```
 - **Answer length**: By default, answers are kept concise (~150 words with a `num_predict=256` ceiling); truncation appends a continue note. Disable via `--no-concise` or `CONCISE_ANSWERS=0` (or customize `OLLAMA_NUM_PREDICT`).
 - **Streaming**: Tokens stream live in the CLI by default. Disable via `--no-stream` or `STREAM_OUTPUT=0`.
+- **Debug verbosity**: `DEBUG_LLM=1` prints compact one-line events (route, tools, per-iteration timings, `turn_summary`); `DEBUG_LLM=2` also prints full message payloads and tool outputs.
 - **Keep-alive**: Sends `keep_alive=10m` by default (overridable via `OLLAMA_KEEP_ALIVE`; server default is `5m`). Keeping `llama3.1` resident avoids ~`44s` cold reloads, while holding ~`5.3 GB` of shared RAM.
 - **Retriever**: Defaults to `bm25` (zero extra model RAM). Enabling `--retriever embeddings` / `RETRIEVER_TYPE=embeddings` loads a second model (`nomic-embed-text`) into shared RAM and should be measured first on `16 GB` hosts.
 

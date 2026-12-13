@@ -88,7 +88,7 @@ async def test_mcp_e2e_on_temp_docs_copy_read_edit_missing_invalid_args(tmp_path
             assert "verification" in await chat.run("Edit plan.md to change implementation to verification and read plan.md")
             assert any("verification" in m["content"] for m in chat.last_turn_tool_messages)
 
-            assert "missing" in (await chat.run("Read nonexistent.md")).lower()
+            assert "missing" in (await chat.run("Summarize nonexistent.md")).lower()
             assert any("Tool error:" in m["content"] for m in chat.last_turn_tool_messages)
 
             assert "invalid" in (await chat.run("Search my knowledge base for Videowaves")).lower()

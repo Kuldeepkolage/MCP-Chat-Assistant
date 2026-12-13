@@ -6,6 +6,7 @@ __pycache__
 .pytest_cache/
 *.log
 logs/
+local_notes/
 data/index/
 data/docs/*
 !data/docs/AIDS2 Question Bank for finals.pdf
