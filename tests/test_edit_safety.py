@@ -85,3 +85,101 @@ async def test_tool_layer_blocks_empty_old_str_and_surfaces_retry_hint():
             ],
         )
         assert read_msgs[0]["content"] == "This deposition covers the testimony of Angela Smith, P.E."
+
+
+@pytest.mark.asyncio
+async def test_honest_edit_result_overrides_false_success_claim_from_model():
+    from ollama._types import ChatResponse, Message
+
+    from core.chat import Chat
+    from core.ollama_service import OllamaService
+
+    calls = 0
+
+    def fake_ollama(**kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return ChatResponse(
+                model="llama3.1",
+                message=Message(
+                    role="assistant",
+                    content="",
+                    tool_calls=[
+                        Message.ToolCall(
+                            function=Message.ToolCall.Function(
+                                name="edit_document",
+                                arguments={"doc_id": "deposition.md", "old_str": "", "new_str": "Reviewed."},
+                            )
+                        )
+                    ],
+                ),
+            )
+        # Lying 8B model claims success despite tool error!
+        return ChatResponse(
+            model="llama3.1",
+            message=Message(role="assistant", content='The line "Reviewed." has been added to deposition.md.'),
+        )
+
+    async with MCPClient(command=sys.executable, args=[SERVER_SCRIPT]) as client:
+        chat = Chat(llm_service=OllamaService("llama3.1"), clients={"doc_client": client})
+
+        async def _list_docs():
+            return ["deposition.md"]
+
+        chat.list_docs_ids = _list_docs  # type: ignore[attr-defined]
+
+        with patch("core.ollama_service.ollama.chat", side_effect=fake_ollama):
+            reply = await chat.run('Change "" to "Reviewed." in deposition.md')
+
+    assert reply.startswith("Edit failed:")
+    assert "The document was not changed." in reply
+    assert "has been added" not in reply
+
+
+@pytest.mark.asyncio
+async def test_honest_edit_result_confirms_doc_id_when_model_omits_it():
+    from ollama._types import ChatResponse, Message
+
+    from core.chat import Chat
+    from core.ollama_service import OllamaService
+
+    calls = 0
+
+    def fake_ollama(**kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return ChatResponse(
+                model="llama3.1",
+                message=Message(
+                    role="assistant",
+                    content="",
+                    tool_calls=[
+                        Message.ToolCall(
+                            function=Message.ToolCall.Function(
+                                name="edit_document",
+                                arguments={"doc_id": "deposition.md", "old_str": "P.E.", "new_str": "P.E.\nReviewed."},
+                            )
+                        )
+                    ],
+                ),
+            )
+        return ChatResponse(
+            model="llama3.1",
+            message=Message(role="assistant", content="Done!"),
+        )
+
+    async with MCPClient(command=sys.executable, args=[SERVER_SCRIPT]) as client:
+        chat = Chat(llm_service=OllamaService("llama3.1"), clients={"doc_client": client})
+
+        async def _list_docs():
+            return ["deposition.md"]
+
+        chat.list_docs_ids = _list_docs  # type: ignore[attr-defined]
+
+        with patch("core.ollama_service.ollama.chat", side_effect=fake_ollama):
+            reply = await chat.run('Update P.E. in deposition.md')
+
+    assert "deposition.md" in reply
+    assert reply.startswith("Confirmed edit to deposition.md.")

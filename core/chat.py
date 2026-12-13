@@ -411,6 +411,7 @@ class Chat:
             effective_inactivity = min(self.inactivity_timeout, self.request_timeout)
 
             response = None
+            last_edit_outcome: Optional[tuple[bool, str, str]] = None
             for iteration in range(1, self.max_iterations + 1):
                 if os.getenv("DEBUG_LLM") in {"1", "2"}:
                     print(f"[DEBUG_LLM] req={request_id} chat iteration={iteration}/{self.max_iterations}")
@@ -511,6 +512,26 @@ class Chat:
                     self.last_turn_tool_messages.extend(tool_messages)
                     self.messages.extend(tool_messages)
 
+                    for tc, tm in zip(tool_calls, tool_messages):
+                        t_name, t_args = ToolManager._parse_tool_call(tc)
+                        if t_name == "edit_document":
+                            doc_id = str(t_args.get("doc_id") or "document")
+                            tm_text = str(tm.get("content") or "")
+                            if tm_text.startswith(("Tool error:", "Error:", "Error executing tool")):
+                                reason = tm_text
+                                for prefix in (
+                                    "Tool error: ",
+                                    "Invalid arguments for 'edit_document': ",
+                                    "Error executing tool 'edit_document': ",
+                                    "Error: ",
+                                ):
+                                    if reason.startswith(prefix):
+                                        reason = reason[len(prefix) :]
+                                reason = reason.strip().rstrip(".")
+                                last_edit_outcome = (False, doc_id, reason)
+                            else:
+                                last_edit_outcome = (True, doc_id, "")
+
                     not_found_msg = None
                     for tm in tool_messages:
                         if tm.get("tool_name") == "search_knowledge_base":
@@ -550,6 +571,15 @@ class Chat:
                     ungrounded = find_ungrounded_numbers(final_text_response, kb_texts, query)
                     if ungrounded:
                         print(f"[DEBUG_LLM] warning: ungrounded numbers in KB answer: {ungrounded}")
+
+            if last_edit_outcome is not None:
+                edit_ok, edit_doc_id, edit_reason = last_edit_outcome
+                if not edit_ok:
+                    self._last_reply_truncated = False
+                    final_text_response = f"Edit failed: {edit_reason}. The document was not changed."
+                elif edit_doc_id and edit_doc_id.lower() not in (final_text_response or "").lower():
+                    prefix = f"Confirmed edit to {edit_doc_id}."
+                    final_text_response = f"{prefix} {final_text_response}".strip() if final_text_response else prefix
 
             if chunks_look_like_question_list(self.last_turn_tool_messages) and final_text_response:
                 final_text_response = f"{final_text_response.rstrip()}\n\n{PRACTICE_QUESTIONS_NOTE}"
