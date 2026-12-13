@@ -71,7 +71,10 @@ def edit_document(
 
 @mcp.tool(
     name="search_knowledge_base",
-    description="Search the knowledge base documents and return the top matching chunks with their sources and scores.",
+    description=(
+        "Search the loaded knowledge base documents in data/docs for specific document facts ONLY "
+        "(do not use for greetings or general chat). Returns top matching chunks with sources and scores."
+    ),
 )
 def search_knowledge_base(
     query: str = Field(description="Search query to match against the knowledge base"),

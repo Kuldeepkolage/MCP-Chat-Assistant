@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from ollama._types import ChatResponse, Message
 
-from core.chat import Chat
+from core.chat import Chat, DEFAULT_SYSTEM_PROMPT
 from core.ollama_service import OllamaService
 from core.tools import ToolManager
 from mcp_client import MCPClient
@@ -172,4 +172,27 @@ async def test_json_in_content_rejects_unknown_tool_and_invalid_schema():
     # Real Case B type mismatch: string '1' for integer top_k is rejected by strict schema check
     bad_type_json = '{"name": "search_knowledge_base", "parameters": {"query": "test", "top_k": "1"}}'
     assert ToolManager.extract_tool_calls_from_content(bad_type_json, tools) == []
+
+
+async def test_chat_passes_system_prompt_and_tool_descriptions_are_scoped():
+    captured_kwargs = {}
+
+    def fake_ollama_chat(**kwargs):
+        captured_kwargs.update(kwargs)
+        return make_text_response("Hello! I am your local AI assistant.")
+
+    async with MCPClient(command=sys.executable, args=[SERVER_SCRIPT]) as client:
+        tools = await ToolManager.get_all_tools({"doc_client": client})
+        kb_tool = next(t for t in tools if t["function"]["name"] == "search_knowledge_base")
+        assert "do not use for greetings" in kb_tool["function"]["description"].lower()
+
+        llm = OllamaService(model="llama3.1")
+        chat = Chat(llm_service=llm, clients={"doc_client": client})
+        with patch("core.ollama_service.ollama.chat", side_effect=fake_ollama_chat):
+            answer = await chat.run("Hello, who are you?")
+
+    assert answer == "Hello! I am your local AI assistant."
+    assert captured_kwargs["messages"][0]["role"] == "system"
+    assert captured_kwargs["messages"][0]["content"] == DEFAULT_SYSTEM_PROMPT
+
 

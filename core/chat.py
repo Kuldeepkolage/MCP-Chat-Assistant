@@ -1,15 +1,31 @@
 import os
+from typing import Optional
+
 from core.ollama_service import OllamaService
 from mcp_client import MCPClient
 from core.tools import ToolManager
+
+DEFAULT_SYSTEM_PROMPT = (
+    "You are a helpful local AI assistant.\n"
+    "- Answer greetings, casual conversation, and general questions directly WITHOUT calling any tools.\n"
+    "- If document content is already provided in <context>, answer directly from it WITHOUT calling tools.\n"
+    "- Use read_doc_contents or edit_document only when asked to read or edit a specific document not already provided.\n"
+    "- Use search_knowledge_base ONLY for questions seeking facts from the loaded knowledge base documents (prefer top_k=3)."
+)
 
 
 class Chat:
     MAX_TOOL_ITERATIONS = 10
 
-    def __init__(self, llm_service: OllamaService, clients: dict[str, MCPClient]):
+    def __init__(
+        self,
+        llm_service: OllamaService,
+        clients: dict[str, MCPClient],
+        system_prompt: Optional[str] = DEFAULT_SYSTEM_PROMPT,
+    ):
         self.llm_service: OllamaService = llm_service
         self.clients: dict[str, MCPClient] = clients
+        self.system_prompt: Optional[str] = system_prompt
         self.messages: list = []
 
     async def _process_query(self, query: str):
@@ -29,6 +45,7 @@ class Chat:
                 print(f"[DEBUG_LLM] chat iteration={iteration}/{self.MAX_TOOL_ITERATIONS}")
             response = self.llm_service.chat(
                 messages=self.messages,
+                system=self.system_prompt,
                 tools=tools,
             )
 
