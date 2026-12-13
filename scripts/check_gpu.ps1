@@ -1,6 +1,7 @@
 # Verifies Ollama GPU placement, RAM usage, and Vulkan/Iris Xe log evidence.
 
 $ErrorActionPreference = "Continue"
+$RepoRoot = Split-Path -Parent $PSScriptRoot
 
 Write-Host "=== ollama ps ==="
 $psOut = & ollama ps 2>&1 | Out-String
@@ -13,29 +14,37 @@ $freeGB  = [math]::Round($os.FreePhysicalMemory / 1MB, 2)
 $usedGB  = [math]::Round($totalGB - $freeGB, 2)
 Write-Host ("Total: {0} GB | Used: {1} GB | Available: {2} GB" -f $totalGB, $usedGB, $freeGB)
 
-$logPath = Join-Path $env:LOCALAPPDATA "Ollama\server.log"
-Write-Host "=== Ollama Log Check ($logPath) ==="
+$candidateLogs = @(
+    (Join-Path $RepoRoot "logs\ollama_server.log"),
+    (Join-Path $env:LOCALAPPDATA "Ollama\server.log")
+) | Where-Object { Test-Path $_ }
 
 $hasVulkanDll = $false
 $hasIrisXe    = $false
 $hasOffload   = $false
 
-if (Test-Path $logPath) {
-    $tail = Get-Content $logPath -Tail 400 -ErrorAction SilentlyContinue
-    $hasVulkanDll = [bool]($tail | Select-String -Pattern "ggml-vulkan\.dll" -Quiet)
-    $hasIrisXe    = [bool]($tail | Select-String -Pattern "Iris\(R\) Xe|library=Vulkan" -Quiet)
-    $hasOffload   = [bool]($tail | Select-String -Pattern "offloaded 33/33 layers" -Quiet)
-    Write-Host "ggml-vulkan.dll found: $hasVulkanDll"
-    Write-Host "Iris Xe / Vulkan detected: $hasIrisXe"
-    Write-Host "offloaded 33/33 layers found: $hasOffload"
-} else {
-    Write-Host "WARNING: $logPath not found (if started via 'ollama serve' in terminal, check terminal output)."
+foreach ($logPath in $candidateLogs) {
+    Write-Host "=== Ollama Log Check ($logPath) ==="
+    $tail = Get-Content $logPath -Tail 500 -ErrorAction SilentlyContinue
+    if ($tail | Select-String -Pattern "ggml-vulkan\.dll" -Quiet) { $hasVulkanDll = $true }
+    if ($tail | Select-String -Pattern "Iris\(R\) Xe|library=Vulkan" -Quiet) { $hasIrisXe = $true }
+    if ($tail | Select-String -Pattern "offloaded 33/33 layers" -Quiet) { $hasOffload = $true }
 }
 
+Write-Host "ggml-vulkan.dll found: $hasVulkanDll"
+Write-Host "Iris Xe / Vulkan detected: $hasIrisXe"
+Write-Host "offloaded 33/33 layers found: $hasOffload"
+
+$modelLoaded = ($psOut -match "llama3\.1")
 $psGpu = ($psOut -match "100%\s+GPU")
 Write-Host "ollama ps shows 100% GPU: $psGpu"
 
-if ($psGpu -and ($hasOffload -or -not (Test-Path $logPath))) {
+if (-not $modelLoaded) {
+    Write-Host "RESULT: WARN (no model currently loaded in ollama ps)"
+    exit 0
+}
+
+if ($psGpu -and $hasVulkanDll -and $hasIrisXe -and $hasOffload) {
     Write-Host "RESULT: PASS"
     exit 0
 } else {
