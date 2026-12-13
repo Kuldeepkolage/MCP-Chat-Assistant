@@ -30,10 +30,36 @@ flowchart TD
 - **Local Tool Calling (`core/tools.py`, `core/chat.py`)**: Converts MCP tool schemas to Ollama `function` tool format, validates/coerces tool arguments (`top_k` coerced to `int` and clamped to `1..5`), restricts plain-text JSON fallback to whole-message JSON when tools were attached, and appends `role: "tool"` responses back into the model loop.
 - **Timeout & Cancellation (`core/ollama_service.py`, `core/chat.py`)**: Uses streaming with an inactivity timeout (`OLLAMA_INACTIVITY_TIMEOUT`, default `60s`), overall request cap (`OLLAMA_TIMEOUT`, default `180s`), request-ID tracking, and history rollback on timeout/Ctrl+C.
 - **Evaluations (`evals/`)**:
-  - `evals/golden_dataset.jsonl`: **40** draft questions (**34** in-scope with source passages + **6** out-of-scope) over the committed `data/docs/` corpus.
+  - `evals/golden_dataset.jsonl`: **52** questions (**40** tuned-era baseline + **12** held-out `post_tuning`) over the committed `10`-PDF `data/docs/` corpus.
   - `evals/retrieval_eval.py`: Computes `Hit Rate@1`, `Hit Rate@3`, `Hit Rate@5`, `MRR@5`, and `Out-of-Scope FP Rate` (runs **in CI** and locally, no LLM required).
   - `evals/answer_eval.py`: Runs full RAG (`retriever` + `OllamaService`) and checks keyword coverage, source citation, and out-of-scope refusal (**mocked in CI**; live model run is **local-only**).
-  - `evals/smoke_eval.py`: Single-command live Ollama smoke suite for direct, `@file`, MCP read, and RAG turns.
+  - `evals/run_all.py`: Generates [docs/EVAL_REPORT.md](docs/EVAL_REPORT.md) offline while preserving complete live smoke latency tables.
+
+---
+
+## What It Can and Cannot Do
+
+### Verified Live (Manual & Smoke Runs with `llama3.1`)
+- Greetings, general-knowledge questions (e.g., DNS, Markov Decision Process from model knowledge by design), and in-session follow-ups (`"Explain it with an example"`).
+- `@filename` document context injection (e.g., `@deposition.md`), `/summarize` command without id, and fresh-session isolation (no cross-session history).
+- Real-time weather/live-data refusal (verified live in manual session; deterministic `0`-gen guard also verified by tests).
+- Warm `llama3.1` inference on Intel Iris Xe Vulkan (`4.34–5.94 tok/s`, `100% GPU`, `33/33` layers offloaded).
+
+### Verified by Tests Only (Offline / Fake-Model Suite, Needs Live Re-Run)
+- Tool scoping per route (KB-only attaches only `search_knowledge_base`; doc-only attaches only `read_doc_contents` + `edit_document`).
+- Deterministic verbatim document reads (`0` gens) and deterministic missing-document replies (`0` gens).
+- Deterministic memory-honesty guard (`0` gens for `"store this in your memory"` / `"what did I tell you last time"`).
+- Deterministic practice-questions note and merged per-file `Sources:` omitted from history.
+- Smoke script RAM safety (`docs/live_smoke_partial.md` on abort, `logs/smoke/` archiving, `< 8 GB` pre-load warning).
+
+### Limitations
+- **8B model instruction following**: `llama3.1` 8B can ignore prompt-only instructions and should not be trusted for unverified arithmetic.
+- **Keyword routing**: General questions use model knowledge unless you say `"my knowledge base"`, `"question bank"`, or name a document.
+- **Lexical BM25 matching**: Matches words, not meaning; cannot reliably disambiguate bare numbered items (e.g. `"question 8"` / `"Q8"`) across papers, and `25.0%` (`3/12`) out-of-scope combined queries still return lexical hits.
+- **Text PDFs only**: Scanned image PDFs (`< 20` extractable chars) are skipped.
+- **Hardware & RAM floor**: ~`4–6 tok/s` on Intel Iris Xe Vulkan; loading `llama3.1` (`5.3 GB`) leaves ~`1 GB` RAM headroom on `16 GB` shared memory.
+- **No persistent memory**: Only sees the current session's conversation.
+- **Command line only**: Interactive terminal UI (`prompt_toolkit`), no web GUI.
 
 ---
 
@@ -41,14 +67,13 @@ flowchart TD
 
 ### BM25 Retrieval (`evals.retrieval_eval`)
 - **Tracked corpus (`10` PDFs, `131` chunks, `chunk_size=600`, `overlap=100`)**:
-  - `Hit Rate@1`: `0.9706 (97.1%)` (up from `91.2%`)
-  - `Hit Rate@3`: `0.9706 (97.1%)`
-  - `Hit Rate@5`: `1.0000 (100.0%)`
-  - `MRR@5`: `0.9765` (up from `0.9471`)
-  - `Out-of-Scope FP Rate`: `0.3333 (33.3%)` (down from `100.0%` before filtering)
-- **Full local corpus (`262` chunks, matching `mcp_server.py`)**:
-  - `Hit Rate@1`: `0.8235 (82.4%)`, `Hit Rate@3`: `0.8824 (88.2%)`, `MRR@5`: `0.8480`, `Out-of-Scope FP Rate`: `0.3333 (33.3%)` (down from `100.0%`). *(Local `- Copy.pdf` files sort before canonical tracked names and win deduplication in `rag/loader.py`, accounting for the difference vs. the tracked corpus.)*
+  - **Baseline (`40q`, 34 in / 6 out)**: `Hit@1=97.1%`, `Hit@3=97.1%`, `Hit@5=100.0%`, `MRR@5=0.9765`, `Out-of-Scope FP=33.3%`.
+  - **Post-tuning (`12q`, small `n=6` in / `6` out)**: `Hit@1/3=83.3%` strict (`100.0%` `near_dup_accepted`), `Hit@5=100.0%`, `MRR@5=0.8667` (`1.0000`), `Out-of-Scope FP=16.7%`.
+  - **Combined (`52q`, 40 in / 12 out)**: `Hit@1/3=95.0%` strict (`97.5%` `near_dup_accepted`), `Hit@5=100.0%`, `MRR@5=0.9600` (`0.9800`), `Out-of-Scope FP=25.0%`.
+- **Full local corpus (`262` chunks, `--local` flag, local-only / not reproducible)**:
+  - Baseline `40q`: `Hit@1=82.4%`, `Hit@3=88.2%`, `MRR@5=0.8480`, `Out-of-Scope FP=33.3%`. *(Local `- Copy.pdf` files sort before canonical tracked names and win deduplication in `rag/loader.py`.)*
 - CI enforces a regression gate of **`Hit Rate@3 >= 0.90`** on the tracked corpus in `tests/test_retrieval_eval.py`.
+- **Offline fast suite (`pytest -v`)**: **`108 passed, 1 skipped`** (`test_live_answer_eval_with_ollama` skipped without `--run-live`).
 
 ### Hardware & Direct Ollama Baseline (Dell Inspiron 15 3530, i7-1355U, 16 GB RAM, Intel Iris Xe Vulkan)
 - `llama3.1:latest` (`5.3 GB`, context `4096`, `100% GPU`, `33/33` layers offloaded via `ggml-vulkan.dll`):
@@ -115,10 +140,20 @@ Optional flags:
 - **Keep-alive**: Sends `keep_alive=10m` by default (overridable via `OLLAMA_KEEP_ALIVE`; server default is `5m`). Keeping `llama3.1` resident avoids ~`44s` cold reloads, while holding ~`5.3 GB` of shared RAM.
 - **Retriever**: Defaults to `bm25` (zero extra model RAM). Enabling `--retriever embeddings` / `RETRIEVER_TYPE=embeddings` loads a second model (`nomic-embed-text`) into shared RAM and should be measured first on `16 GB` hosts.
 
+### How to Run a Live Session (RAM Guidance)
+Loading `llama3.1` (`5.3 GB`, context `4096`) uses ~`6.7 GB` of shared memory on a `16 GB` host:
+1. Check free RAM and top memory consumers first:
+   ```powershell
+   .\scripts\ram_report.ps1
+   ```
+2. Close Chrome, IDEs, and heavy background apps so at least **`8 GB`** RAM is available before starting.
+3. Start Ollama with GPU offload (`.\scripts\start_ollama_gpu.ps1`), verify with `.\scripts\check_gpu.ps1`, then run `.\.venv\Scripts\python.exe main.py` or `.\scripts\run_live_smoke.ps1` (pass `--ram-guard-gb 0.3` if your host only leaves ~`0.4–0.9 GB` free after load).
+
 ### Wrapper Scripts (Run From Any Directory)
 ```powershell
+.\scripts\ram_report.ps1      # Read-only RAM + top-15 processes report
 .\scripts\run_tests.ps1       # Runs full fast offline pytest suite
-.\scripts\run_evals.ps1       # Runs reproducible retrieval eval on approved tracked docs
+.\scripts\run_evals.ps1       # Runs retrieval eval + regenerates docs/EVAL_REPORT.md
 .\scripts\run_live_smoke.ps1  # Checks Ollama on 127.0.0.1:11434 and runs 10-turn live smoke
 ```
 
@@ -139,15 +174,15 @@ Runs all offline/fake-model tests, the 25-item regression suite, and the retriev
 ```
 
 ### Run Live Smoke Test (Local-Only, Requires Running Ollama + Pulled Model)
-Runs the fixed 10-turn read-only smoke sequence with a `< 1 GB` available-RAM safety guard and writes `docs/live_smoke_results.md`:
+Runs the fixed 10-turn read-only smoke sequence with a `< 1 GB` available-RAM safety guard (writes `docs/live_smoke_results.md` only when all `10/10` turns complete, `docs/live_smoke_partial.md` on abort, and archives every run under `logs/smoke/`):
 ```powershell
 .\.venv\Scripts\python.exe scripts\live_smoke.py
 ```
 
 ## Known Limitations
-- **Hardware speed floor**: ~`2.9–4.0 tok/s` for an 8B model (`llama3.1`) on Intel Iris Xe shared memory, plus ~`44s` cold model load.
-- **Shared RAM pressure**: On a `16 GB` laptop, loading the `5.3 GB` model leaves `< 1 GB` free RAM if background apps/IDE are open; close heavy apps before live runs.
-- **Small-model & lexical BM25 limits**: BM25 cannot disambiguate homonyms without semantic reranking (2/6 baseline out-of-scope queries still return hits and rely on the one-sentence abstention prompt); `llama3.1` 8B should not be trusted for unverified mental arithmetic.
+- **Hardware speed floor**: ~`4–6 tok/s` warm (`2.88 tok/s` in the 64-token cold baseline) for an 8B model (`llama3.1`) on Intel Iris Xe shared memory, plus ~`26–44s` cold model load.
+- **Shared RAM pressure**: On a `16 GB` laptop, loading the `5.3 GB` model leaves ~`1 GB` or less free RAM if Chrome/IDE are open; close heavy apps before live runs.
+- **Small-model & lexical BM25 limits**: BM25 cannot disambiguate homonyms or bare numbered items (`"question 8"` / `"Q8"`) without semantic reranking (`3/12` combined out-of-scope queries still return hits and rely on the one-sentence abstention prompt); `llama3.1` 8B should not be trusted for unverified mental arithmetic.
 
 ---
 
