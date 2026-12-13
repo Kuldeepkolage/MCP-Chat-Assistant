@@ -35,13 +35,28 @@ class Chat:
             self.llm_service.add_assistant_message(self.messages, response)
 
             tool_calls = self.llm_service.get_tool_calls(response)
+            if not tool_calls:
+                tool_calls = ToolManager.extract_tool_calls_from_content(
+                    self.llm_service.text_from_message(response),
+                    tools,
+                )
+                if tool_calls:
+                    # Attach detected tool_calls to the recorded assistant turn
+                    if self.messages and self.messages[-1].get("role") == "assistant":
+                        self.messages[-1]["tool_calls"] = tool_calls
+
             if tool_calls:
                 pre_text = self.llm_service.text_from_message(response)
-                if pre_text:
+                if pre_text and not self.llm_service.get_tool_calls(response):
+                    # Don't echo raw JSON tool-call text to user when handled as a tool call
+                    pass
+                elif pre_text:
                     print(pre_text)
 
                 tool_messages = await ToolManager.execute_tool_requests(
-                    self.clients, response
+                    self.clients,
+                    response,
+                    tool_calls_override=tool_calls,
                 )
                 if os.getenv("DEBUG_LLM") == "1":
                     print(f"[DEBUG_LLM] tool_messages={tool_messages}")

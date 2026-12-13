@@ -1,5 +1,6 @@
 import json
 from typing import Any, Optional
+import jsonschema
 from mcp.types import TextContent
 from mcp_client import MCPClient
 
@@ -84,11 +85,86 @@ class ToolManager:
         return name, args
 
     @classmethod
+    def extract_tool_calls_from_content(
+        cls,
+        content: str,
+        available_tools: list[dict[str, Any]],
+    ) -> list[dict[str, Any]]:
+        """Detect JSON tool calls embedded in assistant text if name and schema match connected tools."""
+        if not content or "{" not in content:
+            return []
+
+        schema_by_name: dict[str, dict[str, Any]] = {}
+        for tool in available_tools:
+            fn = tool.get("function", {}) if isinstance(tool, dict) else {}
+            name = fn.get("name")
+            if name:
+                schema_by_name[name] = fn.get("parameters") or {"type": "object"}
+
+        if not schema_by_name:
+            return []
+
+        decoder = json.JSONDecoder()
+        detected: list[dict[str, Any]] = []
+        idx = 0
+        length = len(content)
+
+        while idx < length:
+            brace_pos = content.find("{", idx)
+            if brace_pos == -1:
+                break
+            try:
+                obj, end_pos = decoder.raw_decode(content, brace_pos)
+            except json.JSONDecodeError:
+                idx = brace_pos + 1
+                continue
+
+            idx = end_pos
+            if not isinstance(obj, dict):
+                continue
+
+            if "function" in obj and isinstance(obj["function"], dict):
+                fn_obj = obj["function"]
+                tool_name = fn_obj.get("name")
+                raw_args = fn_obj.get("arguments", fn_obj.get("parameters"))
+            else:
+                tool_name = obj.get("name")
+                raw_args = obj.get("arguments", obj.get("parameters"))
+
+            if not isinstance(tool_name, str) or tool_name not in schema_by_name:
+                continue
+            if not isinstance(raw_args, dict):
+                continue
+
+            try:
+                jsonschema.validate(instance=raw_args, schema=schema_by_name[tool_name])
+            except jsonschema.ValidationError:
+                continue
+
+            detected.append(
+                {
+                    "function": {
+                        "name": tool_name,
+                        "arguments": raw_args,
+                    }
+                }
+            )
+
+        return detected
+
+    @classmethod
     async def execute_tool_requests(
-        cls, clients: dict[str, MCPClient], response: Any
+        cls,
+        clients: dict[str, MCPClient],
+        response: Any,
+        tool_calls_override: Optional[list[Any]] = None,
     ) -> list[dict[str, str]]:
         """Execute all Ollama tool calls against MCP clients and return tool messages."""
-        tool_calls = cls._extract_tool_calls(response)
+        tool_calls = (
+            list(tool_calls_override)
+            if tool_calls_override is not None
+            else cls._extract_tool_calls(response)
+        )
         if not tool_calls:
             return []
 

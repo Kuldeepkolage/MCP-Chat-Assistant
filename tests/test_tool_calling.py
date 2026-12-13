@@ -118,3 +118,58 @@ async def test_chat_loop_executes_edit_then_read_via_mcp_client():
     tool_msgs = [m for m in chat.messages if m.get("role") == "tool"]
     assert len(tool_msgs) == 2
     assert "deployment" in tool_msgs[1]["content"]
+
+
+async def test_chat_executes_real_captured_json_in_content_tool_call():
+    """Replay the real raw Case A llama3.1 response that embedded JSON in content."""
+    raw_captured_content = (
+        'To answer the user\'s question, we need to understand the query and extract relevant '
+        'information. The query is "Hello, who are you?" which is a general greeting.\n\n'
+        'Here is the function call with its proper arguments:\n\n'
+        '{"name": "search_knowledge_base", "parameters": {"query": "Hello, who are you?", "top_k": 1}}'
+    )
+    fake_responses = [
+        ChatResponse(
+            model="llama3.1",
+            message=Message(role="assistant", content=raw_captured_content),
+        ),
+        make_text_response("Hello! I am an assistant connected to your documents."),
+    ]
+    call_idx = 0
+
+    def fake_ollama_chat(**kwargs):
+        nonlocal call_idx
+        resp = fake_responses[call_idx]
+        call_idx += 1
+        return resp
+
+    async with MCPClient(command=sys.executable, args=[SERVER_SCRIPT]) as client:
+        llm = OllamaService(model="llama3.1")
+        chat = Chat(llm_service=llm, clients={"doc_client": client})
+
+        with patch("core.ollama_service.ollama.chat", side_effect=fake_ollama_chat):
+            answer = await chat.run("Hello, who are you?")
+
+    assert call_idx == 2
+    assert answer == "Hello! I am an assistant connected to your documents."
+    tool_msgs = [m for m in chat.messages if m.get("role") == "tool"]
+    assert len(tool_msgs) == 1
+    assert tool_msgs[0]["tool_name"] == "search_knowledge_base"
+
+
+async def test_json_in_content_rejects_unknown_tool_and_invalid_schema():
+    async with MCPClient(command=sys.executable, args=[SERVER_SCRIPT]) as client:
+        tools = await ToolManager.get_all_tools({"doc_client": client})
+
+    # Unknown tool name must never be detected/executed
+    unknown_json = '{"name": "delete_everything", "parameters": {"path": "/"}}'
+    assert ToolManager.extract_tool_calls_from_content(unknown_json, tools) == []
+
+    # Known tool name with invalid schema (missing required query / wrong type) must be rejected
+    bad_schema_json = '{"name": "search_knowledge_base", "parameters": {"top_k": "bad"}}'
+    assert ToolManager.extract_tool_calls_from_content(bad_schema_json, tools) == []
+
+    # Real Case B type mismatch: string '1' for integer top_k is rejected by strict schema check
+    bad_type_json = '{"name": "search_knowledge_base", "parameters": {"query": "test", "top_k": "1"}}'
+    assert ToolManager.extract_tool_calls_from_content(bad_type_json, tools) == []
+

@@ -5,6 +5,7 @@ description = "Local MCP-powered CLI chat assistant using Ollama"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
+    "jsonschema>=4.20.0",
     "mcp[cli]>=1.8.0,<2",
     "numpy>=2.0.0",
     "ollama>=0.6.0",
