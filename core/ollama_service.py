@@ -250,15 +250,16 @@ class OllamaService:
             kwargs["options"] = options
 
         start = time.perf_counter()
-        debug = os.getenv("DEBUG_LLM") == "1"
-        if debug:
+        debug_level = os.getenv("DEBUG_LLM", "0")
+        if debug_level in {"1", "2"}:
             tool_names = [
                 t.get("function", {}).get("name") if isinstance(t, dict) else getattr(t, "name", str(t))
                 for t in (tools or [])
             ]
             req_tag = f" req={request_id}" if request_id else ""
             print(f"[DEBUG_LLM] ->{req_tag} model={self.model} tools={tool_names}")
-            print(f"[DEBUG_LLM] -> messages={request_messages}")
+            if debug_level == "2":
+                print(f"[DEBUG_LLM] -> messages={request_messages}")
 
         raw_response = ollama.chat(**kwargs)
 
@@ -317,12 +318,15 @@ class OllamaService:
             "done_reason": done_reason,
         }
 
-        if debug:
+        if debug_level in {"1", "2"}:
+            extra = (
+                f" content={self.text_from_message(response)!r} tool_calls={self.get_tool_calls(response)!r}"
+                if debug_level == "2"
+                else ""
+            )
             print(
                 f"[DEBUG_LLM] <- elapsed={elapsed:.2f}s load={load_s:.2f}s "
                 f"prompt_eval={pe_s:.2f}s({pe_count}tok) "
-                f"eval={ev_s:.2f}s({ev_count}tok,{tps:.2f}tok/s) "
-                f"content={self.text_from_message(response)!r} "
-                f"tool_calls={self.get_tool_calls(response)!r}"
+                f"eval={ev_s:.2f}s({ev_count}tok,{tps:.2f}tok/s){extra}"
             )
         return response

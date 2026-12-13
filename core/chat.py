@@ -196,7 +196,7 @@ class Chat:
                     "eval_tokens": 0,
                     "total_s": round(total_s, 3),
                 }
-                if os.getenv("DEBUG_LLM") == "1":
+                if os.getenv("DEBUG_LLM") in {"1", "2"}:
                     print(
                         f"[DEBUG_LLM] req={request_id} route attach_tools=False reason=realtime_guard\n"
                         f"[DEBUG_LLM] turn_summary req={request_id} generations=0 attach_tools=False "
@@ -310,7 +310,7 @@ class Chat:
             if self.concise_answers and active_system_prompt and self.system_prompt == DEFAULT_SYSTEM_PROMPT:
                 active_system_prompt = f"{active_system_prompt}\n\n{CONCISE_SUFFIX}"
 
-            if os.getenv("DEBUG_LLM") == "1":
+            if os.getenv("DEBUG_LLM") in {"1", "2"}:
                 print(
                     f"[DEBUG_LLM] req={request_id} route attach_tools={route.attach_tools} "
                     f"reason={route.reason} injected_docs={sorted(injected_docs)}"
@@ -320,7 +320,7 @@ class Chat:
 
             response = None
             for iteration in range(1, self.max_iterations + 1):
-                if os.getenv("DEBUG_LLM") == "1":
+                if os.getenv("DEBUG_LLM") in {"1", "2"}:
                     print(f"[DEBUG_LLM] req={request_id} chat iteration={iteration}/{self.max_iterations}")
                 generations += 1
                 gen_t0 = time.perf_counter()
@@ -414,7 +414,7 @@ class Chat:
                     if cancel_event.is_set() or self._active_request_id != request_id:
                         self.messages = self.messages[:history_checkpoint]
                         return ""
-                    if os.getenv("DEBUG_LLM") == "1":
+                    if os.getenv("DEBUG_LLM") == "2":
                         print(f"[DEBUG_LLM] tool_messages={tool_messages}")
                     self.last_turn_tool_messages.extend(tool_messages)
                     self.messages.extend(tool_messages)
@@ -473,7 +473,7 @@ class Chat:
                 "eval_tokens": eval_tokens,
                 "total_s": round(total_s, 3),
             }
-            if os.getenv("DEBUG_LLM") == "1":
+            if os.getenv("DEBUG_LLM") in {"1", "2"}:
                 print(
                     f"[DEBUG_LLM] turn_summary req={request_id} generations={generations} "
                     f"attach_tools={route.attach_tools} tool_calls={tool_calls_count} "
