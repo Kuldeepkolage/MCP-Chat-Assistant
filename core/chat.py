@@ -29,10 +29,16 @@ TOOL_SYSTEM_SUFFIX = (
 TOOL_SYSTEM_PROMPT = f"{DEFAULT_SYSTEM_PROMPT}\n\n{TOOL_SYSTEM_SUFFIX}"
 
 
+CONCISE_SUFFIX = (
+    "Keep your final answer concise (around 150 words or fewer) and always finish sentences cleanly."
+)
+
+
 class Chat:
     MAX_TOOL_ITERATIONS = 10
     MAX_HISTORY_MESSAGES = 20
     MAX_HISTORY_TOKENS = 1400
+    DEFAULT_NUM_PREDICT = 256
 
     def __init__(
         self,
@@ -43,6 +49,8 @@ class Chat:
         request_timeout: Optional[float] = None,
         max_history_messages: int = MAX_HISTORY_MESSAGES,
         max_history_tokens: Optional[int] = None,
+        concise_answers: Optional[bool] = None,
+        num_predict: Optional[int] = None,
     ):
         self.llm_service: OllamaService = llm_service
         self.clients: dict[str, MCPClient] = clients
@@ -54,6 +62,18 @@ class Chat:
             if max_history_tokens is not None
             else int(os.getenv("OLLAMA_MAX_HISTORY_TOKENS", str(self.MAX_HISTORY_TOKENS)))
         )
+        if concise_answers is not None:
+            self.concise_answers: bool = concise_answers
+        else:
+            self.concise_answers = os.getenv("CONCISE_ANSWERS", "1").strip().lower() not in {"0", "false", "no", "off"}
+
+        if num_predict is not None:
+            self.num_predict: Optional[int] = num_predict if num_predict > 0 else None
+        elif not self.concise_answers:
+            self.num_predict = None
+        else:
+            env_np = int(os.getenv("OLLAMA_NUM_PREDICT", str(self.DEFAULT_NUM_PREDICT)))
+            self.num_predict = env_np if env_np > 0 else None
         if request_timeout is not None:
             self.request_timeout: float = request_timeout
         else:
@@ -149,6 +169,8 @@ class Chat:
             active_system_prompt = self.system_prompt
             if route.attach_tools and self.system_prompt == DEFAULT_SYSTEM_PROMPT:
                 active_system_prompt = TOOL_SYSTEM_PROMPT
+            if self.concise_answers and active_system_prompt and self.system_prompt == DEFAULT_SYSTEM_PROMPT:
+                active_system_prompt = f"{active_system_prompt}\n\n{CONCISE_SUFFIX}"
 
             if os.getenv("DEBUG_LLM") == "1":
                 print(
@@ -175,6 +197,7 @@ class Chat:
                             cancel_event=cancel_event,
                             inactivity_timeout=effective_inactivity,
                             request_id=request_id,
+                            num_predict=self.num_predict,
                         ),
                         timeout=self.request_timeout,
                     )

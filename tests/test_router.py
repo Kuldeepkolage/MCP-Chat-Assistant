@@ -182,9 +182,8 @@ async def test_system_prompt_prefix_is_stable_across_direct_and_tool_turns():
 
     assert len(observed_systems) == 3
     assert all(s.startswith(DEFAULT_SYSTEM_PROMPT) for s in observed_systems)
-    assert observed_systems[0] == DEFAULT_SYSTEM_PROMPT
-    assert observed_systems[1] == TOOL_SYSTEM_PROMPT
-    assert observed_systems[2] == DEFAULT_SYSTEM_PROMPT
+    assert observed_systems[0] == observed_systems[2]
+    assert observed_systems[1].startswith(TOOL_SYSTEM_PROMPT)
 
 
 def test_router_phrasing_audit_52_queries():

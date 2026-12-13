@@ -218,6 +218,7 @@ class OllamaService:
         cancel_event: Optional[threading.Event] = None,
         inactivity_timeout: Optional[float] = None,
         request_id: Optional[str] = None,
+        num_predict: Optional[int] = None,
     ):
         request_messages = list(messages)
         if system:
@@ -238,6 +239,8 @@ class OllamaService:
             options["temperature"] = temperature
         if stop_sequences:
             options["stop"] = stop_sequences
+        if num_predict is not None and num_predict > 0:
+            options["num_predict"] = num_predict
         if options:
             kwargs["options"] = options
 

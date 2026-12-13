@@ -24,6 +24,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Retriever backend to use for search_knowledge_base (overrides RETRIEVER_TYPE).",
     )
     parser.add_argument(
+        "--no-concise",
+        action="store_true",
+        help="Disable concise (~150-word / num_predict) answer length limit (overrides CONCISE_ANSWERS).",
+    )
+    parser.add_argument(
         "server_scripts",
         nargs="*",
         help="Optional extra MCP server scripts to connect.",
@@ -35,6 +40,8 @@ async def main():
     parsed = parse_args()
     if parsed.retriever:
         os.environ["RETRIEVER_TYPE"] = parsed.retriever
+    if parsed.no_concise:
+        os.environ["CONCISE_ANSWERS"] = "0"
 
     llm_service = OllamaService(model=ollama_model)
     server_scripts = parsed.server_scripts

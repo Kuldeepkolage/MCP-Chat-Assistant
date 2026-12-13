@@ -243,7 +243,7 @@ async def test_chat_passes_system_prompt_and_tool_descriptions_are_scoped():
 
     assert answer == "Hello! I am your local AI assistant."
     assert captured_kwargs["messages"][0]["role"] == "system"
-    assert captured_kwargs["messages"][0]["content"] == DEFAULT_SYSTEM_PROMPT
+    assert captured_kwargs["messages"][0]["content"].startswith(DEFAULT_SYSTEM_PROMPT)
 
 
 async def test_chat_stops_at_max_tool_iterations_with_clear_message():
