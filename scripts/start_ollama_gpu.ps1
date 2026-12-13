@@ -26,4 +26,12 @@ $env:OLLAMA_IGPU_ENABLE = "1"
 $env:OLLAMA_VULKAN = "1"
 
 Write-Host "Starting Ollama with OLLAMA_IGPU_ENABLE=1 and OLLAMA_VULKAN=1 (process-local), teeing to $LogFile..."
-& ollama serve 2>&1 | Tee-Object -FilePath $LogFile
+# Windows PowerShell 5.1 wraps native stderr lines as NativeCommandError ErrorRecords under 2>&1.
+# Merge stderr into stdout inside cmd.exe first so Tee-Object receives clean text lines.
+$prevPref = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
+try {
+    cmd /c "ollama serve 2>&1" | Tee-Object -FilePath $LogFile
+} finally {
+    $ErrorActionPreference = $prevPref
+}
