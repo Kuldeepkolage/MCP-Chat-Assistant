@@ -103,10 +103,32 @@ def evaluate_retrieval(
             "mrr": sum(x["rr"] for x in items) / n,
         }
 
+    out_of_scope_fp = 0
+    out_of_scope_details: list[dict[str, Any]] = []
+    for row in out_of_scope:
+        results = retriever.search(row["question"], top_k=max_k)
+        if results:
+            out_of_scope_fp += 1
+            out_of_scope_details.append(
+                {
+                    "id": row.get("id"),
+                    "question": row["question"],
+                    "returned_count": len(results),
+                    "top_source": results[0].source,
+                    "top_score": round(results[0].score, 4),
+                }
+            )
+
+    n_out = len(out_of_scope)
+    false_positive_rate = (out_of_scope_fp / n_out) if n_out else 0.0
+
     return {
         "total_questions": len(dataset),
         "in_scope_questions": total,
-        "out_of_scope_questions": len(out_of_scope),
+        "out_of_scope_questions": n_out,
+        "out_of_scope_false_positives": out_of_scope_fp,
+        "out_of_scope_false_positive_rate": false_positive_rate,
+        "out_of_scope_details": out_of_scope_details,
         "hit_rates": hit_rates,
         "mrr": mrr,
         "by_type": type_breakdown,
@@ -126,6 +148,7 @@ def format_report_table(report: dict[str, Any], label: str = "BM25") -> str:
         f"| Hit Rate@3 | {hr[3]:.4f} ({hr[3]*100:.1f}%) |",
         f"| Hit Rate@5 | {hr[5]:.4f} ({hr[5]*100:.1f}%) |",
         f"| MRR@5      | {report['mrr']:.4f} |",
+        f"| Out-of-Scope FP Rate | {report['out_of_scope_false_positive_rate']:.4f} ({report['out_of_scope_false_positive_rate']*100:.1f}%) |",
         "",
         "| Type | Count | Hit@1 | Hit@3 | Hit@5 | MRR |",
         "|---|---:|---:|---:|---:|---:|",
@@ -160,9 +183,9 @@ def build_bm25_retriever(
 
 def main() -> None:
     dataset = load_golden_dataset()
-    retriever = build_bm25_retriever()
+    retriever = build_bm25_retriever(use_tracked_only=False)
     report = evaluate_retrieval(retriever, dataset)
-    print(format_report_table(report, label="BM25 Baseline"))
+    print(format_report_table(report, label=f"BM25 Local ({len(retriever.chunks)} chunks)"))
 
 
 if __name__ == "__main__":
