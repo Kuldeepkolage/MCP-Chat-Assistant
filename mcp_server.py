@@ -9,7 +9,7 @@ from mcp.server.fastmcp.prompts import base
 
 from rag.chunker import chunk_documents
 from rag.loader import load_documents
-from rag.retriever import Retriever, create_retriever
+from rag.retriever import Retriever, create_retriever, extract_numbered_item, parse_numbered_item_query
 
 mcp = FastMCP("DocumentMCP", log_level="ERROR")
 DOCS_DIR = Path(os.getenv("DOCS_DIR", Path(__file__).resolve().parent / "data" / "docs"))
@@ -83,15 +83,31 @@ def search_knowledge_base(
     if top_k <= 0:
         raise ValueError("top_k must be positive")
     results = get_retriever().search(query, top_k=top_k)
-    payload = [
-        {
+    item_num = parse_numbered_item_query(query)
+    if item_num is not None and not results:
+        return json.dumps(
+            {
+                "not_found": True,
+                "item_number": item_num,
+                "message": f"I could not locate item {item_num} in the knowledge base.",
+            },
+            indent=2,
+        )
+    payload = []
+    for r in results:
+        entry = {
             "source": r.source,
             "chunk_index": r.chunk.chunk_index,
             "score": round(r.score, 4),
             "text": r.text,
         }
-        for r in results
-    ]
+        if item_num is not None:
+            extracted = extract_numbered_item(r.text, item_num)
+            if extracted is not None:
+                ext_text, _ = extracted
+                entry["extracted_item"] = ext_text
+                entry["text"] = f"[Extracted item {item_num} — answer ONLY from this item]\n{ext_text}"
+        payload.append(entry)
     return json.dumps(payload, indent=2)
 
 # TODO: Write a resource to return all doc id's

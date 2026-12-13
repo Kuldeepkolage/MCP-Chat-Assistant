@@ -10,7 +10,7 @@ def test_eval_run_all_generates_report(tmp_path: Path):
     text = out.read_text(encoding="utf-8")
     assert "Evaluation Report" in text
     assert "Held-out (32q)" in text
-    assert "Combined (52q strict)" in text
+    assert "Combined (60q strict)" in text
 
 
 def test_eval_run_all_preserves_complete_latency_when_smoke_is_partial(tmp_path: Path, capsys):

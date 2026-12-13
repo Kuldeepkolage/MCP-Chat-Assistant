@@ -1,4 +1,5 @@
 import asyncio
+import json
 import os
 import threading
 import time
@@ -509,6 +510,21 @@ class Chat:
                         print(f"[DEBUG_LLM] tool_messages={tool_messages}")
                     self.last_turn_tool_messages.extend(tool_messages)
                     self.messages.extend(tool_messages)
+
+                    not_found_msg = None
+                    for tm in tool_messages:
+                        if tm.get("tool_name") == "search_knowledge_base":
+                            try:
+                                parsed_tm = json.loads(tm.get("content", ""))
+                                if isinstance(parsed_tm, dict) and parsed_tm.get("not_found") and parsed_tm.get("message"):
+                                    not_found_msg = str(parsed_tm["message"])
+                                    break
+                            except Exception:
+                                pass
+                    if not_found_msg:
+                        self._last_reply_truncated = False
+                        final_text_response = not_found_msg
+                        break
                     continue
 
                 final_text_response = self.llm_service.text_from_message(response)

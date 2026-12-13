@@ -48,6 +48,46 @@ def _tokenize(text: str, remove_stopwords: bool = True) -> list[str]:
     return [t for t in tokens if t not in STOPWORDS]
 
 
+_ITEM_REF_RE = re.compile(
+    r"\b(?:question|q\.?|item|problem|exercise)\s*#?\s*(\d{1,3})\b|\bq\.?(\d{1,3})\b",
+    re.IGNORECASE,
+)
+
+
+def parse_numbered_item_query(query: str) -> Optional[int]:
+    """Extract explicit numbered item reference (e.g. 'question 8', 'Q.8', 'item 3') or None."""
+    m = _ITEM_REF_RE.search(query or "")
+    if not m:
+        return None
+    raw = m.group(1) or m.group(2)
+    return int(raw) if raw else None
+
+
+def extract_numbered_item(text: str, item_num: int) -> Optional[tuple[str, bool]]:
+    """Extract numbered item `item_num` from line-start marker up to the next marker.
+
+    Returns (extracted_text, is_complete_in_chunk) or None if no line-start marker is found.
+    """
+    if not text or item_num <= 0:
+        return None
+    start_pat = re.compile(
+        rf"(?m)^[ \t]*(?:Q\.?\s*|Question\s+|Item\s+|Problem\s+|Exercise\s+)?{item_num}(?:[.)\]:]|\s+(?=\S))"
+    )
+    m = start_pat.search(text)
+    if not m:
+        return None
+    start_idx = m.start()
+    rest = text[m.end() :]
+    next_pat = re.compile(
+        r"(?m)^[ \t]*(?:(?:Q\.?\s*|Question\s+|Item\s+|Problem\s+|Exercise\s+)?\d{1,3}(?:[.)\]:]|\s+(?=\S))|Module\s+\d+\b)"
+    )
+    next_m = next_pat.search(rest)
+    if next_m:
+        end_idx = m.end() + next_m.start()
+        return text[start_idx:end_idx].strip(), True
+    return text[start_idx:].strip(), False
+
+
 class Retriever(ABC):
     """Common interface for all document chunk retrievers."""
 
@@ -81,6 +121,10 @@ class BM25Retriever(Retriever):
         query_tokens = _tokenize(query)
         if not query_tokens:
             return []
+
+        item_num = parse_numbered_item_query(query)
+        if item_num is not None:
+            return self._search_numbered_item(query, item_num, top_k)
 
         scores = self._bm25.get_scores(query_tokens)
         unique_q = set(query_tokens)
@@ -117,6 +161,58 @@ class BM25Retriever(Retriever):
         return [
             RetrievalResult(chunk=self.chunks[idx], score=float(scores[idx]))
             for idx in filtered
+        ]
+
+    def _search_numbered_item(self, query: str, item_num: int, top_k: int) -> list[RetrievalResult]:
+        """Locate chunks containing a line-start marker for `item_num` in matching documents."""
+        stripped_query = _ITEM_REF_RE.sub(" ", query)
+        other_tokens = [t for t in _tokenize(stripped_query) if t not in {"ask", "asks", "asking", "say", "says", "state", "states", "tell"}]
+        other_set = set(other_tokens)
+
+        # Prefer documents whose filename shares >= 2 query terms (e.g. "question bank"),
+        # or fall back to all chunks if no filename strongly matches.
+        source_scores: dict[str, int] = {}
+        for chunk in self.chunks:
+            if chunk.source not in source_scores:
+                src_tokens = set(_tokenize(chunk.source.replace("_", " ").replace("-", " ")))
+                source_scores[chunk.source] = len(other_set & src_tokens)
+        best_src_ov = max(source_scores.values(), default=0)
+        if best_src_ov >= 2:
+            candidate_sources = {s for s, ov in source_scores.items() if ov == best_src_ov}
+            matched_src_tokens = set()
+            for s in candidate_sources:
+                matched_src_tokens.update(_tokenize(s.replace("_", " ").replace("-", " ")))
+            chunk_query_tokens = [t for t in other_tokens if t not in matched_src_tokens]
+        else:
+            candidate_sources = set(source_scores.keys())
+            chunk_query_tokens = other_tokens
+
+        bm25_scores = (
+            self._bm25.get_scores(chunk_query_tokens)
+            if (self._bm25 is not None and chunk_query_tokens)
+            else [0.0] * len(self.chunks)
+        )
+
+        candidates: list[tuple[bool, float, int, int]] = []
+        for idx, chunk in enumerate(self.chunks):
+            if chunk.source not in candidate_sources:
+                continue
+            extracted = extract_numbered_item(chunk.text, item_num)
+            if extracted is None:
+                continue
+            _, is_complete = extracted
+            candidates.append((is_complete, round(float(bm25_scores[idx]), 4), -chunk.chunk_index, idx))
+
+        if not candidates:
+            return []
+
+        candidates.sort(key=lambda t: (t[0], t[1], t[2]), reverse=True)
+        return [
+            RetrievalResult(
+                chunk=self.chunks[idx],
+                score=max(1.0, float(bm25_scores[idx]) + (10.0 if is_complete else 1.0)),
+            )
+            for is_complete, _, _, idx in candidates[:top_k]
         ]
 
 
