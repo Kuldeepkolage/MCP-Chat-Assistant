@@ -249,3 +249,12 @@ def test_router_phrasing_audit_52_queries():
         assert route_query(q, available_doc_ids=docs).attach_tools is True, f"KB miss: {q!r}"
     for q in kb_no:
         assert route_query(q, available_doc_ids=docs).attach_tools is False, f"Non-KB miss: {q!r}"
+
+
+def test_router_heldout_32_queries():
+    from evals.run_all import HELDOUT_KB_NO, HELDOUT_KB_YES, evaluate_router_set
+
+    res = evaluate_router_set(HELDOUT_KB_YES, HELDOUT_KB_NO)
+    assert res["total"] == 32
+    assert res["accuracy"] == 1.0
+    assert res["misses"] == []
