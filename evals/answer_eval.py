@@ -2,6 +2,7 @@ import os
 from pathlib import Path
 from typing import Any, Optional
 
+from core.grounding import find_ungrounded_numbers
 from core.ollama_service import OllamaService
 from evals.retrieval_eval import build_bm25_retriever, load_golden_dataset
 from rag.retriever import Retriever
@@ -76,6 +77,7 @@ def answer_question_with_rag(
     return {
         "answer": answer,
         "retrieved_sources": [r.source for r in results],
+        "retrieved_texts": [r.text for r in results],
     }
 
 
@@ -105,6 +107,7 @@ def evaluate_answers(
         if expected_source:
             all_kw, kw_recall, missing_kw = check_keywords(answer, expected_keywords)
             cited = check_source_citation(answer, expected_source)
+            ungrounded = find_ungrounded_numbers(answer, output["retrieved_texts"], question)
             in_scope_results.append(
                 {
                     "id": row.get("id"),
@@ -115,6 +118,7 @@ def evaluate_answers(
                     "keyword_recall": kw_recall,
                     "missing_keywords": missing_kw,
                     "cited_expected_source": cited,
+                    "ungrounded_numbers": ungrounded,
                     "answer": answer,
                 }
             )
@@ -147,6 +151,9 @@ def evaluate_answers(
         ),
         "out_of_scope_refusal_rate": (
             sum(1 for r in out_of_scope_results if r["refused_properly"]) / n_out if n_out else 0.0
+        ),
+        "ungrounded_number_rate": (
+            sum(1 for r in in_scope_results if r["ungrounded_numbers"]) / n_in if n_in else 0.0
         ),
         "in_scope_results": in_scope_results,
         "out_of_scope_results": out_of_scope_results,

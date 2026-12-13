@@ -5,7 +5,13 @@ from mcp.types import CallToolResult, TextContent, Tool
 from ollama._types import ChatResponse, Message
 
 from core.chat import TOOL_SYSTEM_PROMPT
-from core.grounding import GROUNDING_NOTE, NO_RESULTS_MESSAGE, bayes_ppv, safe_eval_arithmetic
+from core.grounding import (
+    GROUNDING_NOTE,
+    NO_RESULTS_MESSAGE,
+    bayes_ppv,
+    find_ungrounded_numbers,
+    safe_eval_arithmetic,
+)
 from core.tools import ToolManager
 from evals.retrieval_eval import build_bm25_retriever
 from rag.chunker import Chunk
@@ -125,3 +131,20 @@ def test_kb_grounding_and_no_results_wording_requirements():
     assert "no worked solution" in GROUNDING_NOTE.lower()
     assert "one sentence" in NO_RESULTS_MESSAGE.lower()
     assert "do not offer extra help" in NO_RESULTS_MESSAGE.lower()
+
+
+def test_find_ungrounded_numbers_catches_invented_bayes_values():
+    chunks = [
+        "Accuracy of a medical test for diabetes detection is 99%. Diabetes affects 1 in 10,000 people."
+    ]
+    question = "According to my knowledge base, explain Bayes' theorem"
+
+    # Grounded answer: only numbers from chunks
+    assert find_ungrounded_numbers("The test has 99% accuracy and affects 1 in 10,000 people.", chunks, question) == []
+
+    # Invented Bayes numbers from P4: 1%, 90%, 0.009, 0.111
+    invented = "Assuming 1% prevalence and 90% sensitivity, 0.9*0.01/0.009 = 0.111."
+    flagged = find_ungrounded_numbers(invented, chunks, question)
+    assert "90" in flagged
+    assert "0.009" in flagged
+    assert "0.111" in flagged

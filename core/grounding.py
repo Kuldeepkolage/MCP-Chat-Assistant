@@ -1,6 +1,7 @@
 import ast
 import operator
-from typing import Any, Optional
+import re
+from typing import Any, Iterable, Optional
 
 NO_RESULTS_MESSAGE = (
     "No relevant results found in the knowledge base. "
@@ -82,3 +83,34 @@ def bayes_ppv(
 
     ppv = (sensitivity * prevalence) / p_pos
     return {"computable": True, "missing": [], "ppv": ppv, "p_positive": p_pos}
+
+
+_NUM_RE = re.compile(r"(?<![A-Za-z0-9_.])\d[\d,]*(?:\.\d+)?%?(?![A-Za-z0-9_]|\.\d)")
+
+
+def _extract_normalized_numbers(text: str) -> list[str]:
+    nums: list[str] = []
+    for raw in _NUM_RE.findall(text or ""):
+        norm = raw.replace(",", "").rstrip("%")
+        if norm:
+            nums.append(norm)
+    return nums
+
+
+def find_ungrounded_numbers(
+    answer: str,
+    retrieved_texts: Iterable[str],
+    question: str = "",
+) -> list[str]:
+    """Return numbers appearing in answer that are absent from retrieved_texts and question."""
+    allowed: set[str] = set(_extract_normalized_numbers(question))
+    for txt in retrieved_texts:
+        allowed.update(_extract_normalized_numbers(txt))
+
+    ungrounded: list[str] = []
+    seen: set[str] = set()
+    for num in _extract_normalized_numbers(answer):
+        if num not in allowed and num not in seen:
+            seen.add(num)
+            ungrounded.append(num)
+    return ungrounded

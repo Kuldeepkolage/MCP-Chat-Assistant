@@ -6,6 +6,7 @@ import traceback
 import uuid
 from typing import Any, Optional
 
+from core.grounding import find_ungrounded_numbers
 from core.ollama_service import OllamaService
 from core.router import route_query
 from core.tools import ToolManager
@@ -289,6 +290,17 @@ class Chat:
                     f"Stopped after reaching the maximum of {self.max_iterations} "
                     "tool-calling iterations without a final response."
                 )
+
+            if os.getenv("DEBUG_LLM") == "1" and self.last_turn_tool_messages:
+                kb_texts = [
+                    m.get("content", "")
+                    for m in self.last_turn_tool_messages
+                    if m.get("tool_name") == "search_knowledge_base"
+                ]
+                if kb_texts:
+                    ungrounded = find_ungrounded_numbers(final_text_response, kb_texts, query)
+                    if ungrounded:
+                        print(f"[DEBUG_LLM] warning: ungrounded numbers in KB answer: {ungrounded}")
 
             # Compact finished turn: keep only clean user query and final assistant text in history,
             # dropping intermediate tool_calls, tool results, and one-turn @file <context> wrappers.
