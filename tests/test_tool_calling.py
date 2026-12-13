@@ -77,9 +77,9 @@ async def test_chat_loop_executes_mocked_ollama_tool_call_via_mcp_client():
     assert answer == "The deposition covers Angela Smith, P.E."
     assert len(observed_calls) == 2
 
-    # First call receives MCP tools in Ollama format
+    # First call receives doc-scoped MCP tools in Ollama format
     first_call_tool_names = {t["function"]["name"] for t in observed_calls[0]["tools"]}
-    assert first_call_tool_names == {"read_doc_contents", "edit_document", "search_knowledge_base"}
+    assert first_call_tool_names == {"read_doc_contents", "edit_document"}
 
     # Second call receives the tool result produced by the real MCP server
     second_call_messages = observed_calls[1]["messages"]

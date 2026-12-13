@@ -48,6 +48,9 @@ CONCISE_SUFFIX = (
 )
 TRUNCATION_NOTE = "[Note: answer cut at the length limit; ask me to continue.]"
 
+KB_TOOL_NAMES = frozenset({"search_knowledge_base"})
+DOC_TOOL_NAMES = frozenset({"read_doc_contents", "edit_document"})
+
 
 class Chat:
     MAX_TOOL_ITERATIONS = 10
@@ -100,6 +103,22 @@ class Chat:
         self._active_request_id: Optional[str] = None
         self.last_turn_metrics: dict[str, Any] = {}
         self.last_turn_tool_messages: list[dict[str, str]] = []
+
+    @staticmethod
+    def _filter_tools_for_route(tools: list[dict[str, Any]], route: Any) -> list[dict[str, Any]]:
+        """Scope attached MCP tools to match the router decision (KB vs doc vs mixed)."""
+        if not tools or not getattr(route, "attach_tools", False):
+            return []
+        use_kb = getattr(route, "use_kb_tools", False)
+        use_doc = getattr(route, "use_doc_tools", False)
+        if use_kb and use_doc:
+            return tools
+        allowed: set[str] = set()
+        if use_kb:
+            allowed.update(KB_TOOL_NAMES)
+        if use_doc:
+            allowed.update(DOC_TOOL_NAMES)
+        return [t for t in tools if t.get("function", {}).get("name") in allowed]
 
     @staticmethod
     def _estimate_message_tokens(msg: dict[str, Any]) -> int:
@@ -302,7 +321,8 @@ class Chat:
                 injected_docs=injected_docs,
                 is_command=is_command,
             )
-            tools = await ToolManager.get_all_tools(self.clients) if route.attach_tools else []
+            all_tools = await ToolManager.get_all_tools(self.clients) if route.attach_tools else []
+            tools = self._filter_tools_for_route(all_tools, route)
 
             active_system_prompt = self.system_prompt
             if route.attach_tools and self.system_prompt == DEFAULT_SYSTEM_PROMPT:

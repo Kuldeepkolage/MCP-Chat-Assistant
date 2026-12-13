@@ -258,3 +258,44 @@ def test_router_heldout_32_queries():
     assert res["total"] == 32
     assert res["accuracy"] == 1.0
     assert res["misses"] == []
+
+
+async def test_tool_scoping_per_route():
+    from mcp.types import TextContent, Tool
+
+    observed_tool_names: list[list[str]] = []
+
+    def fake_ollama(**kwargs):
+        tools = kwargs.get("tools") or []
+        observed_tool_names.append(sorted(t["function"]["name"] for t in tools))
+        return ChatResponse(model="llama3.1", message=Message(role="assistant", content="OK"))
+
+    client = AsyncMock()
+    client.list_tools.return_value = [
+        Tool(name="read_doc_contents", description="read", inputSchema={"type": "object", "properties": {}}),
+        Tool(name="edit_document", description="edit", inputSchema={"type": "object", "properties": {}}),
+        Tool(name="search_knowledge_base", description="search", inputSchema={"type": "object", "properties": {}}),
+    ]
+    client.call_tool.return_value = [TextContent(type="text", text="Deposition text.")]
+
+    chat = Chat(llm_service=OllamaService("llama3.1"), clients={"doc_client": client})
+    # Give chat a list_docs_ids helper like CliChat
+    async def _list_docs():
+        return ["deposition.md"]
+    chat.list_docs_ids = _list_docs  # type: ignore[attr-defined]
+
+    with patch("core.ollama_service.ollama.chat", side_effect=fake_ollama):
+        await chat.run("What does question 8 in my question bank ask?")
+        await chat.run("Read deposition.md")
+        await chat.run("Add a line to deposition.md")
+        await chat.run("Search my knowledge base for Bayes and summarize deposition.md")
+
+    # Turn 1 (KB): only search_knowledge_base
+    # Turn 2 (Read deposition.md): verbatim 0 gens (no ollama call)
+    # Turn 3 (Add a line to deposition.md): only read_doc_contents + edit_document
+    # Turn 4 (Mixed KB + doc): all 3 tools
+    assert observed_tool_names == [
+        ["search_knowledge_base"],
+        ["edit_document", "read_doc_contents"],
+        ["edit_document", "read_doc_contents", "search_knowledge_base"],
+    ]
