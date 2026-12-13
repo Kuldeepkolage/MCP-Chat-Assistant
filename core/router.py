@@ -125,14 +125,32 @@ def is_memory_persistence_query(query: str) -> bool:
 
 
 _IMPERATIVE_READ_RE = re.compile(
-    r"^\s*(?:please\s+|can\s+you\s+|could\s+you\s+)?(?:read|show(?:\s+me)?|open|print|display)\s+(?:the\s+(?:file|doc|document)\s+)?@?([\w.-]+\.(?:md|txt|pdf|docx))\s*[.?!]?\s*$",
+    r"^\s*(?:(?:please|kindly)\s+)?(?:(?:can|could|would)\s+you\s+(?:please\s+)?)?"
+    r"(?:read|show(?:\s+me)?|open|print|display)\s+"
+    r"(?:the\s+(?:file|doc|document)\s+)?@?([\w.-]+\.(?:md|txt|pdf|docx))\s*(?:please)?\s*[.?!]?\s*$",
+    re.IGNORECASE,
+)
+
+_COMPOUND_EDIT_VERB_RE = re.compile(
+    r"\b(?:add|append|insert|write|change|replace|delete|remove|update|edit|rename)\b",
+    re.IGNORECASE,
+)
+_COMPOUND_SEQUENCE_RE = re.compile(
+    r"(?:;|\b(?:and\s+then|then|after\s+that|next|also)\b)",
     re.IGNORECASE,
 )
 
 
 def match_imperative_doc_read(query: str) -> Optional[str]:
-    """Return the document filename if query is a pure imperative read/show/open/print/display command."""
-    m = _IMPERATIVE_READ_RE.match((query or "").strip())
+    """Return the document filename ONLY if the whole message is a single pure read/show/open/print/display command."""
+    text = (query or "").strip()
+    if not text:
+        return None
+    if _COMPOUND_EDIT_VERB_RE.search(text) or _COMPOUND_SEQUENCE_RE.search(text):
+        return None
+    if len(_FILENAME_RE.findall(text)) > 1 or len(_AT_MENTION_RE.findall(text)) > 1:
+        return None
+    m = _IMPERATIVE_READ_RE.match(text)
     return m.group(1) if m else None
 
 
