@@ -621,7 +621,14 @@ class Chat:
                     continue
 
                 final_text_response = self.llm_service.text_from_message(response)
-                is_truncated = (call_m.get("done_reason") == "length") and bool(final_text_response)
+                hit_num_predict = (
+                    self.num_predict is not None
+                    and self.num_predict > 0
+                    and int(call_m.get("eval_count") or 0) >= self.num_predict
+                )
+                is_truncated = (
+                    call_m.get("done_reason") == "length" or hit_num_predict
+                ) and bool(final_text_response)
                 self._last_reply_truncated = is_truncated
                 if is_truncated:
                     final_text_response = f"{final_text_response.rstrip()}\n\n{TRUNCATION_NOTE}"
