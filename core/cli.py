@@ -1,4 +1,6 @@
 import asyncio
+import inspect
+import os
 import sys
 from typing import List, Optional
 from prompt_toolkit import PromptSession
@@ -112,8 +114,17 @@ class UnifiedCompleter(Completer):
 
 
 class CliApp:
-    def __init__(self, agent: CliChat, input=None, output=None):
+    def __init__(self, agent: CliChat, input=None, output=None, stream_output: Optional[bool] = None):
         self.agent = agent
+        if stream_output is not None:
+            self.stream_output = stream_output
+        else:
+            self.stream_output = os.getenv("STREAM_OUTPUT", "1").strip().lower() not in {
+                "0",
+                "false",
+                "no",
+                "off",
+            }
         self.resources = []
         self.prompts = []
 
@@ -222,8 +233,34 @@ class CliApp:
 
                 thinking_task = asyncio.create_task(self._show_thinking_indicator())
                 await asyncio.sleep(0)
+                streamed_chunks: list[str] = []
+                loop = asyncio.get_running_loop()
+
+                def _emit_token(tok: str) -> None:
+                    if not tok:
+                        return
+                    if not streamed_chunks:
+                        thinking_task.cancel()
+                        print("\nResponse:", flush=True)
+                    streamed_chunks.append(tok)
+                    print(tok, end="", flush=True)
+
+                def _on_token_threadsafe(tok: str) -> None:
+                    try:
+                        running = asyncio.get_running_loop()
+                    except RuntimeError:
+                        running = None
+                    if running is loop:
+                        _emit_token(tok)
+                    else:
+                        loop.call_soon_threadsafe(_emit_token, tok)
+
                 try:
-                    response = await self.agent.run(user_input)
+                    run_sig = inspect.signature(self.agent.run)
+                    if self.stream_output and "on_token" in run_sig.parameters:
+                        response = await self.agent.run(user_input, on_token=_on_token_threadsafe)
+                    else:
+                        response = await self.agent.run(user_input)
                 except (KeyboardInterrupt, EOFError, asyncio.CancelledError):
                     raise
                 except Exception as exc:
@@ -234,7 +271,16 @@ class CliApp:
                         await thinking_task
                     except asyncio.CancelledError:
                         pass
-                print(f"\nResponse:\n{response}")
+
+                if streamed_chunks:
+                    streamed_text = "".join(streamed_chunks)
+                    if response and response.startswith(streamed_text):
+                        remainder = response[len(streamed_text) :]
+                        if remainder:
+                            print(remainder, end="", flush=True)
+                    print()
+                else:
+                    print(f"\nResponse:\n{response}")
 
             except (KeyboardInterrupt, EOFError, asyncio.CancelledError):
                 print("\nExiting chat.")

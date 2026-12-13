@@ -29,6 +29,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Disable concise (~150-word / num_predict) answer length limit (overrides CONCISE_ANSWERS).",
     )
     parser.add_argument(
+        "--no-stream",
+        action="store_true",
+        help="Disable live token streaming in CLI output (overrides STREAM_OUTPUT).",
+    )
+    parser.add_argument(
         "server_scripts",
         nargs="*",
         help="Optional extra MCP server scripts to connect.",
@@ -42,6 +47,8 @@ async def main():
         os.environ["RETRIEVER_TYPE"] = parsed.retriever
     if parsed.no_concise:
         os.environ["CONCISE_ANSWERS"] = "0"
+    if parsed.no_stream:
+        os.environ["STREAM_OUTPUT"] = "0"
 
     llm_service = OllamaService(model=ollama_model)
     server_scripts = parsed.server_scripts

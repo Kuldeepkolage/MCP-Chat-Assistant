@@ -2,7 +2,7 @@ import os
 import queue
 import threading
 import time
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 import ollama
 from ollama._types import ChatResponse, Message
 
@@ -105,6 +105,7 @@ class OllamaService:
         model: str,
         cancel_event: Optional[threading.Event] = None,
         inactivity_timeout: Optional[float] = None,
+        on_token: Optional[Callable[[str], None]] = None,
     ) -> ChatResponse:
         """Consume an Ollama chat stream with inactivity timeout and cancellation support."""
         q: queue.Queue[tuple[str, Any]] = queue.Queue()
@@ -163,6 +164,8 @@ class OllamaService:
                     ) or ""
                     if piece:
                         content_parts.append(piece)
+                        if on_token is not None:
+                            on_token(piece)
                     tcs = (
                         msg.get("tool_calls")
                         if isinstance(msg, dict)
@@ -186,6 +189,7 @@ class OllamaService:
             "eval_count",
             "eval_duration",
             "total_duration",
+            "done_reason",
         ):
             val = (
                 last_chunk.get(attr)
@@ -219,6 +223,7 @@ class OllamaService:
         inactivity_timeout: Optional[float] = None,
         request_id: Optional[str] = None,
         num_predict: Optional[int] = None,
+        on_token: Optional[Callable[[str], None]] = None,
     ):
         request_messages = list(messages)
         if system:
@@ -268,9 +273,14 @@ class OllamaService:
                 model=self.model,
                 cancel_event=cancel_event,
                 inactivity_timeout=inactivity_timeout,
+                on_token=on_token,
             )
         else:
             response = raw_response
+            if on_token is not None:
+                text = self.text_from_message(response)
+                if text and not self.get_tool_calls(response):
+                    on_token(text)
 
         elapsed = time.perf_counter() - start
         load_ns = getattr(response, "load_duration", None) or (

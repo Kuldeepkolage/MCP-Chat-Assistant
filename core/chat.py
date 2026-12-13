@@ -4,7 +4,7 @@ import threading
 import time
 import traceback
 import uuid
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from core.grounding import find_ungrounded_numbers, format_kb_sources
 from core.ollama_service import OllamaService
@@ -124,6 +124,7 @@ class Chat:
     async def run(
         self,
         query: str,
+        on_token: Optional[Callable[[str], None]] = None,
     ) -> str:
         final_text_response = ""
         request_id = uuid.uuid4().hex[:8]
@@ -200,6 +201,7 @@ class Chat:
                             inactivity_timeout=effective_inactivity,
                             request_id=request_id,
                             num_predict=self.num_predict,
+                            on_token=on_token,
                         ),
                         timeout=self.request_timeout,
                     )
