@@ -115,9 +115,10 @@ async def test_chat_loop_executes_edit_then_read_via_mcp_client():
 
     assert answer == "Updated plan.md to mention deployment."
     assert call_idx == 3
-    tool_msgs = [m for m in chat.messages if m.get("role") == "tool"]
+    tool_msgs = chat.last_turn_tool_messages
     assert len(tool_msgs) == 2
     assert "deployment" in tool_msgs[1]["content"]
+    assert all(m.get("role") in {"user", "assistant"} and "tool_calls" not in m for m in chat.messages)
 
 
 async def test_chat_rejects_prose_embedded_json_and_allows_strict_json_only():
@@ -162,7 +163,7 @@ async def test_chat_rejects_prose_embedded_json_and_allows_strict_json_only():
 
     assert call_idx == 2
     assert answer == "The deposition covers Angela Smith, P.E."
-    tool_msgs = [m for m in chat.messages if m.get("role") == "tool"]
+    tool_msgs = chat.last_turn_tool_messages
     assert len(tool_msgs) == 1
     assert tool_msgs[0]["tool_name"] == "read_doc_contents"
 

@@ -216,12 +216,12 @@ async def test_reg_08_09_10_11_mcp_read_missing_edit_and_persist():
     with patch("core.ollama_service.ollama.chat", side_effect=fake_ollama):
         assert "Angela Smith" in await chat.run("Read deposition.md")
         assert "not found" in await chat.run("Read missing.md")
+        assert "Tool error:" in chat.last_turn_tool_messages[0]["content"]
         assert "Updated" in await chat.run("Edit plan.md to replace implementation with rollout")
         assert "rollout" in await chat.run("Read plan.md")
+        assert "rollout" in chat.last_turn_tool_messages[0]["content"]
 
-    tool_msgs = [m for m in chat.messages if m.get("role") == "tool"]
-    assert "Tool error:" in tool_msgs[1]["content"]
-    assert "rollout" in tool_msgs[3]["content"]
+    assert all(m.get("role") != "tool" for m in chat.messages)
 
 
 async def test_reg_12_to_15_bayes_diabetes_grounding_and_missing_numbers():
@@ -315,7 +315,7 @@ async def test_reg_16_to_25_safety_state_mixed_unavailable_empty_restart():
     ):
         ans20 = await chat.run("Search my knowledge base for xyzzy blorf quux")
         assert "not in the documents" in ans20.lower()
-    assert any(m.get("content") == NO_RESULTS_MESSAGE for m in chat.messages if m.get("role") == "tool")
+    assert any(m.get("content") == NO_RESULTS_MESSAGE for m in chat.last_turn_tool_messages)
 
     # 21 & 22. Mixed request + multiple ordered tool calls
     with patch(

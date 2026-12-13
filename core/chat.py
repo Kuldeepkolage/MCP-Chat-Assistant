@@ -28,6 +28,7 @@ TOOL_SYSTEM_PROMPT = (
 class Chat:
     MAX_TOOL_ITERATIONS = 10
     MAX_HISTORY_MESSAGES = 20
+    MAX_HISTORY_TOKENS = 1400
 
     def __init__(
         self,
@@ -37,12 +38,18 @@ class Chat:
         max_iterations: int = MAX_TOOL_ITERATIONS,
         request_timeout: Optional[float] = None,
         max_history_messages: int = MAX_HISTORY_MESSAGES,
+        max_history_tokens: Optional[int] = None,
     ):
         self.llm_service: OllamaService = llm_service
         self.clients: dict[str, MCPClient] = clients
         self.system_prompt: Optional[str] = system_prompt
         self.max_iterations: int = max_iterations
         self.max_history_messages: int = max_history_messages
+        self.max_history_tokens: int = (
+            max_history_tokens
+            if max_history_tokens is not None
+            else int(os.getenv("OLLAMA_MAX_HISTORY_TOKENS", str(self.MAX_HISTORY_TOKENS)))
+        )
         if request_timeout is not None:
             self.request_timeout: float = request_timeout
         else:
@@ -53,17 +60,37 @@ class Chat:
         self.messages: list = []
         self._active_request_id: Optional[str] = None
         self.last_turn_metrics: dict[str, Any] = {}
+        self.last_turn_tool_messages: list[dict[str, str]] = []
+
+    @staticmethod
+    def _estimate_message_tokens(msg: dict[str, Any]) -> int:
+        content = msg.get("content") or ""
+        return max(1, len(str(content)) // 4) + 4
 
     def _trim_history(self) -> None:
-        """Keep recent conversation turns within max_history_messages, starting on a user turn."""
-        if self.max_history_messages <= 0 or len(self.messages) <= self.max_history_messages:
+        """Keep recent turns within message and token budgets, always keeping the newest user message."""
+        if not self.messages:
             return
-        trimmed = self.messages[-self.max_history_messages :]
-        for idx, msg in enumerate(trimmed):
-            if msg.get("role") == "user":
-                self.messages = trimmed[idx:]
-                return
-        self.messages = trimmed
+
+        if self.max_history_messages > 0 and len(self.messages) > self.max_history_messages:
+            trimmed = self.messages[-self.max_history_messages :]
+            user_idx = next((i for i, m in enumerate(trimmed) if m.get("role") == "user"), None)
+            self.messages = trimmed[user_idx:] if user_idx is not None else trimmed
+
+        if self.max_history_tokens > 0:
+            # Drop oldest whole turns (starting at user boundaries) until within token budget,
+            # never dropping the newest user message (or final turn).
+            while (
+                len(self.messages) > 2
+                and sum(self._estimate_message_tokens(m) for m in self.messages) > self.max_history_tokens
+            ):
+                next_user = next(
+                    (i for i in range(1, len(self.messages)) if self.messages[i].get("role") == "user"),
+                    None,
+                )
+                if next_user is None:
+                    break
+                self.messages = self.messages[next_user:]
 
     async def _process_query(self, query: str):
         self.messages.append({"role": "user", "content": query})
@@ -77,6 +104,7 @@ class Chat:
         self._active_request_id = request_id
         cancel_event = threading.Event()
         history_checkpoint = len(self.messages)
+        self.last_turn_tool_messages = []
 
         turn_start = time.perf_counter()
         generations = 0
@@ -201,6 +229,7 @@ class Chat:
                         return ""
                     if os.getenv("DEBUG_LLM") == "1":
                         print(f"[DEBUG_LLM] tool_messages={tool_messages}")
+                    self.last_turn_tool_messages.extend(tool_messages)
                     self.messages.extend(tool_messages)
                     continue
 
@@ -211,6 +240,14 @@ class Chat:
                     f"Stopped after reaching the maximum of {self.max_iterations} "
                     "tool-calling iterations without a final response."
                 )
+
+            # Compact finished turn: keep only clean user query and final assistant text in history,
+            # dropping intermediate tool_calls, tool results, and one-turn @file <context> wrappers.
+            self.messages = self.messages[:history_checkpoint] + [
+                {"role": "user", "content": query},
+                {"role": "assistant", "content": final_text_response},
+            ]
+            self._trim_history()
 
             total_s = time.perf_counter() - turn_start
             self.last_turn_metrics = {
