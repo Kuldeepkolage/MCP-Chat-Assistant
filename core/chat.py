@@ -20,7 +20,9 @@ TOOL_SYSTEM_SUFFIX = (
     "- Use read_doc_contents or edit_document only for named documents not already provided in context.\n"
     "- Use search_knowledge_base for facts from the loaded knowledge base (prefer top_k=3).\n"
     "- For knowledge-base answers: use only retrieved chunks, separate document facts from general background, "
-    "never invent numbers, and state explicitly which values are missing if a calculation lacks inputs.\n"
+    "never invent numbers, and state explicitly which values are missing if a calculation lacks inputs. "
+    "If chunks are exam questions or lists without a worked solution, say your knowledge base contains practice questions on the topic but no worked solution (do not call them examples). "
+    "If no relevant results are found, answer in one sentence without offering extra help.\n"
     "- Answer general parts of a question directly without mentioning the knowledge base."
 )
 

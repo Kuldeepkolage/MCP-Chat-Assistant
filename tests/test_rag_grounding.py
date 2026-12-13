@@ -4,6 +4,7 @@ import pytest
 from mcp.types import CallToolResult, TextContent, Tool
 from ollama._types import ChatResponse, Message
 
+from core.chat import TOOL_SYSTEM_PROMPT
 from core.grounding import GROUNDING_NOTE, NO_RESULTS_MESSAGE, bayes_ppv, safe_eval_arithmetic
 from core.tools import ToolManager
 from evals.retrieval_eval import build_bm25_retriever
@@ -109,3 +110,18 @@ def test_deterministic_grounding_helpers():
     full = bayes_ppv(prevalence=1 / 10000, sensitivity=0.99, false_positive_rate=0.01)
     assert full["computable"] is True
     assert full["ppv"] == pytest.approx(0.00980392, rel=1e-4)
+
+
+def test_kb_grounding_and_no_results_wording_requirements():
+    assert "practice questions" in TOOL_SYSTEM_PROMPT.lower()
+    assert "no worked solution" in TOOL_SYSTEM_PROMPT.lower()
+    assert "do not call them examples" in TOOL_SYSTEM_PROMPT.lower()
+    assert "never invent numbers" in TOOL_SYSTEM_PROMPT.lower()
+    assert "which values are missing" in TOOL_SYSTEM_PROMPT.lower()
+    assert "one sentence" in TOOL_SYSTEM_PROMPT.lower()
+    assert "without offering extra help" in TOOL_SYSTEM_PROMPT.lower()
+
+    assert "practice questions" in GROUNDING_NOTE.lower()
+    assert "no worked solution" in GROUNDING_NOTE.lower()
+    assert "one sentence" in NO_RESULTS_MESSAGE.lower()
+    assert "do not offer extra help" in NO_RESULTS_MESSAGE.lower()

@@ -4,13 +4,16 @@ from typing import Any, Optional
 
 NO_RESULTS_MESSAGE = (
     "No relevant results found in the knowledge base. "
-    "Tell the user clearly that the loaded documents do not contain an answer to this question, "
-    "and do not invent facts or numbers."
+    "Reply in one sentence that the loaded documents do not contain an answer to this question, "
+    "do not invent facts or numbers, and do not offer extra help."
 )
 
 GROUNDING_NOTE = (
     "Grounding rules: Answer using only the retrieved document chunks above. "
     "Clearly separate document facts from any general background. "
+    "If the retrieved chunks are exam questions, question banks, or topic lists without a worked solution, "
+    "state explicitly that your knowledge base contains practice questions on the topic but no worked solution, "
+    "and do not call them examples. "
     "Never invent numeric values; if a calculation lacks required numbers in the document, "
     "state explicitly which values are missing."
 )
