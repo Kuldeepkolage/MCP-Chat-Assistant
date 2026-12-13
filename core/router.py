@@ -167,6 +167,39 @@ def match_imperative_doc_read(query: str) -> Optional[str]:
     return m.group(1) if m else None
 
 
+_PURE_APPEND_RE = re.compile(
+    r"^\s*(?:please\s+|can\s+you\s+|could\s+you\s+)?"
+    r"(?:add|append|insert)\s+"
+    r"(?:(?:the|a)\s+(?:line|text)\s+)?"
+    r"(?:\"([^\"]+)\"|'([^']+)')\s+"
+    r"(?:to|in|into)\s+(?:the\s+(?:file|doc|document)\s+)?@?([\w.-]+\.(?:md|txt|pdf|docx))\s*[.?!]?\s*$",
+    re.IGNORECASE,
+)
+_NON_APPEND_EDIT_VERB_RE = re.compile(
+    r"\b(?:change|replace|delete|remove|update|edit|rename|rewrite|read|show|open|print|display|summarize)\b",
+    re.IGNORECASE,
+)
+
+
+def match_pure_doc_append(query: str) -> Optional[tuple[str, str]]:
+    """Return (doc_id, text_to_add) ONLY if the whole message is a pure quoted add/append/insert to one doc."""
+    text = (query or "").strip()
+    if not text:
+        return None
+    if _COMPOUND_SEQUENCE_RE.search(text) or _NON_APPEND_EDIT_VERB_RE.search(text):
+        return None
+    if len(_FILENAME_RE.findall(text)) > 1 or len(_AT_MENTION_RE.findall(text)) > 1:
+        return None
+    m = _PURE_APPEND_RE.match(text)
+    if not m:
+        return None
+    quoted = m.group(1) if m.group(1) is not None else m.group(2)
+    doc_id = m.group(3)
+    if not quoted or not quoted.strip():
+        return None
+    return doc_id, quoted
+
+
 @dataclass(frozen=True)
 class RouteDecision:
     """Deterministic pre-model routing decision."""

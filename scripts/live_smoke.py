@@ -60,9 +60,10 @@ SMOKE_TURNS = [
     },
     {
         "query": 'Add the line "Reviewed." to deposition.md',
-        "route": "doc_intent",
-        "tools": True,
-        "gens": 2,
+        "route": "safe_doc_append",
+        "tools": False,
+        "gens": 0,
+        "expect_substrings": ["Added the line to deposition.md"],
     },
     {
         "query": "Read deposition.md",

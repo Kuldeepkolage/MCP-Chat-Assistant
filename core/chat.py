@@ -22,6 +22,7 @@ from core.router import (
     is_memory_persistence_query,
     is_realtime_query,
     match_imperative_doc_read,
+    match_pure_doc_append,
     route_query,
 )
 from core.tools import ToolManager
@@ -386,6 +387,77 @@ class Chat:
                             f"tool_calls=1 tool_exec={tool_exec_s:.2f}s llm=0.00s total={total_s:.2f}s"
                         )
                     return verbatim
+
+            pure_append = match_pure_doc_append(query) if not is_command else None
+            if pure_append and available_doc_ids:
+                append_doc_raw, line_to_add = pure_append
+                matched_append_id = next(
+                    (d for d in available_doc_ids if d.lower() == append_doc_raw.lower()),
+                    None,
+                )
+                if matched_append_id:
+                    self._last_reply_truncated = False
+                    tool_t0 = time.perf_counter()
+                    read_msgs = await ToolManager.execute_tool_requests(
+                        self.clients,
+                        response=None,
+                        tool_calls_override=[
+                            {"function": {"name": "read_doc_contents", "arguments": {"doc_id": matched_append_id}}}
+                        ],
+                    )
+                    current_text = read_msgs[0]["content"] if read_msgs else ""
+                    new_text = f"{current_text}\n{line_to_add}" if current_text else line_to_add
+                    edit_msgs = await ToolManager.execute_tool_requests(
+                        self.clients,
+                        response=None,
+                        tool_calls_override=[
+                            {
+                                "function": {
+                                    "name": "edit_document",
+                                    "arguments": {
+                                        "doc_id": matched_append_id,
+                                        "old_str": current_text,
+                                        "new_str": new_text,
+                                    },
+                                }
+                            }
+                        ],
+                    )
+                    tool_exec_s = time.perf_counter() - tool_t0
+                    self.last_turn_tool_messages = list(read_msgs) + list(edit_msgs)
+                    edit_content = edit_msgs[0]["content"] if edit_msgs else ""
+                    if edit_content.startswith(("Tool error:", "Error:", "Error executing tool")):
+                        reply = f"Edit failed: {edit_content}. The document was not changed."
+                    else:
+                        reply = f"Added the line to {matched_append_id}."
+                    self.messages = self.messages[:history_checkpoint] + [
+                        {"role": "user", "content": query},
+                        {"role": "assistant", "content": reply},
+                    ]
+                    self._trim_history()
+                    total_s = time.perf_counter() - turn_start
+                    self.last_turn_metrics = {
+                        "request_id": request_id,
+                        "generations": 0,
+                        "attach_tools": False,
+                        "route_reason": "safe_doc_append",
+                        "tool_calls_count": 2,
+                        "tool_exec_s": round(tool_exec_s, 3),
+                        "llm_total_s": 0.0,
+                        "load_s": 0.0,
+                        "prompt_eval_s": 0.0,
+                        "prompt_eval_tokens": 0,
+                        "eval_s": 0.0,
+                        "eval_tokens": 0,
+                        "total_s": round(total_s, 3),
+                    }
+                    if os.getenv("DEBUG_LLM") in {"1", "2"}:
+                        print(
+                            f"[DEBUG_LLM] req={request_id} route attach_tools=False reason=safe_doc_append doc={matched_append_id}\n"
+                            f"[DEBUG_LLM] turn_summary req={request_id} generations=0 attach_tools=False "
+                            f"tool_calls=2 tool_exec={tool_exec_s:.2f}s llm=0.00s total={total_s:.2f}s"
+                        )
+                    return reply
 
             route = route_query(
                 query=query,
