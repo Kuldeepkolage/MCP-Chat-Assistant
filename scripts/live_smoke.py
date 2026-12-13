@@ -28,7 +28,6 @@ SMOKE_TURNS = [
     {"query": "Hello", "route": "direct_no_tools", "tools": False, "gens": 1},
     {"query": "What is DNS?", "route": "direct_no_tools", "tools": False, "gens": 1},
     {"query": "Explain it with an example", "route": "direct_no_tools", "tools": False, "gens": 1},
-    {"query": "What is the capital of Japan?", "route": "direct_no_tools", "tools": False, "gens": 1},
     {"query": "Tell me about @deposition.md", "route": "injected_at_file_only", "tools": False, "gens": 1},
     {"query": "Read deposition.md", "route": "verbatim_doc_read", "tools": False, "gens": 0},
     {"query": "Tell me about @does_not_exist.md", "route": "missing_doc", "tools": False, "gens": 0},
@@ -45,6 +44,40 @@ SMOKE_TURNS = [
         "gens": 2,
     },
     {"query": "How is the weather?", "route": "realtime_guard", "tools": False, "gens": 0},
+    {
+        "query": "continue",
+        "route": "continue_complete_guard",
+        "tools": False,
+        "gens": 0,
+        "expect_substrings": ["last answer was complete"],
+    },
+    {
+        "query": "What does question 8 in my question bank ask?",
+        "route": "kb_intent",
+        "tools": True,
+        "gens": 2,
+        "expect_substrings": ["diabetes"],
+    },
+    {
+        "query": 'Add the line "Reviewed." to deposition.md',
+        "route": "doc_intent",
+        "tools": True,
+        "gens": 2,
+    },
+    {
+        "query": "Read deposition.md",
+        "route": "verbatim_doc_read",
+        "tools": False,
+        "gens": 0,
+        "expect_substrings": ["Reviewed."],
+    },
+    {
+        "query": 'add the line "Verified." to deposition.md then Read deposition.md',
+        "route": "doc_intent",
+        "tools": True,
+        "gens": 2,
+        "expect_substrings": ["Verified."],
+    },
 ]
 
 
@@ -83,15 +116,100 @@ def _make_dry_run_ollama():
         role = last.get("role")
         content = last.get("content", "")
         if role == "tool":
+            if '"extracted_item"' in content:
+                try:
+                    import json as _json
+                    parsed = _json.loads(content)
+                    if isinstance(parsed, list) and parsed and "extracted_item" in parsed[0]:
+                        return ChatResponse(
+                            model="llama3.1",
+                            message=Message(
+                                role="assistant",
+                                content=f"Dry-run grounded item: {parsed[0]['extracted_item']}",
+                            ),
+                            prompt_eval_count=20,
+                            prompt_eval_duration=10_000_000,
+                            eval_count=12,
+                            eval_duration=20_000_000,
+                        )
+                except Exception:
+                    pass
             return ChatResponse(
                 model="llama3.1",
-                message=Message(role="assistant", content=f"Dry-run grounded reply from tool: {content[:80]}"),
+                message=Message(role="assistant", content=f"Dry-run grounded reply from tool: {content[:240]}"),
                 prompt_eval_count=20,
                 prompt_eval_duration=10_000_000,
                 eval_count=12,
                 eval_duration=20_000_000,
             )
-        if "knowledge base" in content.lower():
+        lower = content.lower()
+        if "question 8" in lower:
+            return ChatResponse(
+                model="llama3.1",
+                message=Message(
+                    role="assistant",
+                    content="",
+                    tool_calls=[
+                        Message.ToolCall(
+                            function=Message.ToolCall.Function(
+                                name="search_knowledge_base",
+                                arguments={"query": "What does question 8 in my question bank ask?", "top_k": 3},
+                            )
+                        )
+                    ],
+                ),
+                prompt_eval_count=25,
+                prompt_eval_duration=10_000_000,
+                eval_count=10,
+                eval_duration=20_000_000,
+            )
+        if "reviewed." in lower and "deposition.md" in lower:
+            return ChatResponse(
+                model="llama3.1",
+                message=Message(
+                    role="assistant",
+                    content="",
+                    tool_calls=[
+                        Message.ToolCall(
+                            function=Message.ToolCall.Function(
+                                name="edit_document",
+                                arguments={"doc_id": "deposition.md", "old_str": "P.E.", "new_str": "P.E.\nReviewed."},
+                            )
+                        )
+                    ],
+                ),
+                prompt_eval_count=25,
+                prompt_eval_duration=10_000_000,
+                eval_count=10,
+                eval_duration=20_000_000,
+            )
+        if "verified." in lower and "deposition.md" in lower:
+            return ChatResponse(
+                model="llama3.1",
+                message=Message(
+                    role="assistant",
+                    content="",
+                    tool_calls=[
+                        Message.ToolCall(
+                            function=Message.ToolCall.Function(
+                                name="edit_document",
+                                arguments={"doc_id": "deposition.md", "old_str": "Reviewed.", "new_str": "Reviewed.\nVerified."},
+                            )
+                        ),
+                        Message.ToolCall(
+                            function=Message.ToolCall.Function(
+                                name="read_doc_contents",
+                                arguments={"doc_id": "deposition.md"},
+                            )
+                        ),
+                    ],
+                ),
+                prompt_eval_count=25,
+                prompt_eval_duration=10_000_000,
+                eval_count=10,
+                eval_duration=20_000_000,
+            )
+        if "knowledge base" in lower:
             q = "Bayes theorem" if "bayes" in content.lower() else "cooking pasta"
             return ChatResponse(
                 model="llama3.1",
@@ -189,10 +307,13 @@ async def run_live_smoke(
                     actual_route = m.get("route_reason", "")
                     actual_tools = bool(m.get("attach_tools", False))
                     actual_gens = int(m.get("generations", 0))
+                    expected_subs = spec.get("expect_substrings") or []
+                    content_ok = all(sub.lower() in answer.lower() for sub in expected_subs)
                     passed = (
                         actual_route == spec["route"]
                         and actual_tools == spec["tools"]
                         and actual_gens == spec["gens"]
+                        and content_ok
                     )
 
                     rows.append(

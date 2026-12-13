@@ -40,10 +40,15 @@ def test_live_smoke_dry_run_completes_all_10_turns(tmp_path: Path):
 
     content = out_md.read_text(encoding="utf-8")
     assert "- Timestamp: `" in content
-    assert "Turns completed: `10/10`" in content
+    assert "Turns completed: `14/14`" in content
     assert "| `realtime_guard` | False | 0 |" in content
+    assert "| `continue_complete_guard` | False | 0 |" in content
     assert "| `verbatim_doc_read` | False | 0 |" in content
     assert "| `missing_doc` | False | 0 |" in content
+    assert "last answer was complete" in content
+    assert "diabetes" in content.lower()
+    assert "Reviewed." in content
+    assert "Verified." in content
     assert "| warm |" in content
     assert "| PASS |" in content
     assert "FAIL" not in content
@@ -84,6 +89,6 @@ async def test_live_smoke_abort_writes_partial_and_preserves_complete_file(tmp_p
     assert "Turns completed: `10/10`" in complete_md.read_text(encoding="utf-8")
     assert partial_md.exists()
     partial_text = partial_md.read_text(encoding="utf-8")
-    assert "Turns completed: `1/10`" in partial_text
+    assert "Turns completed: `1/14`" in partial_text
     assert "**RAM Guard**: Aborted before turn 2" in partial_text
     assert len(list(archive_dir.glob("*.md"))) == 1
