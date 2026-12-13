@@ -1,8 +1,9 @@
 import asyncio
 import os
 import threading
+import time
 import uuid
-from typing import Optional
+from typing import Any, Optional
 
 from core.ollama_service import OllamaService
 from core.router import route_query
@@ -51,6 +52,7 @@ class Chat:
         )
         self.messages: list = []
         self._active_request_id: Optional[str] = None
+        self.last_turn_metrics: dict[str, Any] = {}
 
     def _trim_history(self) -> None:
         """Keep recent conversation turns within max_history_messages, starting on a user turn."""
@@ -75,6 +77,17 @@ class Chat:
         self._active_request_id = request_id
         cancel_event = threading.Event()
         history_checkpoint = len(self.messages)
+
+        turn_start = time.perf_counter()
+        generations = 0
+        tool_exec_s = 0.0
+        tool_calls_count = 0
+        llm_total_s = 0.0
+        load_s = 0.0
+        prompt_eval_s = 0.0
+        prompt_eval_tokens = 0
+        eval_s = 0.0
+        eval_tokens = 0
 
         try:
             await self._process_query(query)
@@ -117,6 +130,8 @@ class Chat:
             for iteration in range(1, self.max_iterations + 1):
                 if os.getenv("DEBUG_LLM") == "1":
                     print(f"[DEBUG_LLM] req={request_id} chat iteration={iteration}/{self.max_iterations}")
+                generations += 1
+                gen_t0 = time.perf_counter()
                 try:
                     response = await asyncio.wait_for(
                         asyncio.to_thread(
@@ -138,6 +153,14 @@ class Chat:
                         f"Request timed out after waiting {self.request_timeout:.0f}s "
                         f"for model '{self.llm_service.model}'."
                     )
+
+                llm_total_s += time.perf_counter() - gen_t0
+                call_m = getattr(self.llm_service, "last_call_metrics", {}) or {}
+                load_s += call_m.get("load_s", 0.0)
+                prompt_eval_s += call_m.get("prompt_eval_s", 0.0)
+                prompt_eval_tokens += call_m.get("prompt_eval_count", 0)
+                eval_s += call_m.get("eval_s", 0.0)
+                eval_tokens += call_m.get("eval_count", 0)
 
                 if cancel_event.is_set() or self._active_request_id != request_id:
                     self.messages = self.messages[:history_checkpoint]
@@ -164,12 +187,15 @@ class Chat:
                     elif pre_text:
                         print(pre_text)
 
+                    tool_calls_count += len(tool_calls)
+                    tool_t0 = time.perf_counter()
                     tool_messages = await ToolManager.execute_tool_requests(
                         self.clients,
                         response,
                         tool_calls_override=tool_calls,
                         blocked_read_docs=injected_docs,
                     )
+                    tool_exec_s += time.perf_counter() - tool_t0
                     if cancel_event.is_set() or self._active_request_id != request_id:
                         self.messages = self.messages[:history_checkpoint]
                         return ""
@@ -184,6 +210,31 @@ class Chat:
                 final_text_response = (
                     f"Stopped after reaching the maximum of {self.max_iterations} "
                     "tool-calling iterations without a final response."
+                )
+
+            total_s = time.perf_counter() - turn_start
+            self.last_turn_metrics = {
+                "request_id": request_id,
+                "generations": generations,
+                "attach_tools": route.attach_tools,
+                "route_reason": route.reason,
+                "tool_calls_count": tool_calls_count,
+                "tool_exec_s": round(tool_exec_s, 3),
+                "llm_total_s": round(llm_total_s, 3),
+                "load_s": round(load_s, 3),
+                "prompt_eval_s": round(prompt_eval_s, 3),
+                "prompt_eval_tokens": prompt_eval_tokens,
+                "eval_s": round(eval_s, 3),
+                "eval_tokens": eval_tokens,
+                "total_s": round(total_s, 3),
+            }
+            if os.getenv("DEBUG_LLM") == "1":
+                print(
+                    f"[DEBUG_LLM] turn_summary req={request_id} generations={generations} "
+                    f"attach_tools={route.attach_tools} tool_calls={tool_calls_count} "
+                    f"tool_exec={tool_exec_s:.2f}s llm={llm_total_s:.2f}s "
+                    f"(load={load_s:.2f}s prompt_eval={prompt_eval_s:.2f}s/{prompt_eval_tokens}tok "
+                    f"eval={eval_s:.2f}s/{eval_tokens}tok) total={total_s:.2f}s"
                 )
 
             return final_text_response

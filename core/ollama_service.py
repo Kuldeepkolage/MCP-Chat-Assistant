@@ -15,6 +15,7 @@ class OllamaService:
     ):
         self.model = model or "llama3.1"
         self.keep_alive = keep_alive or os.getenv("OLLAMA_KEEP_ALIVE", "10m")
+        self.last_call_metrics: dict[str, Any] = {}
 
     def add_user_message(self, messages: list, message):
         if isinstance(message, list):
@@ -268,10 +269,42 @@ class OllamaService:
         else:
             response = raw_response
 
+        elapsed = time.perf_counter() - start
+        load_ns = getattr(response, "load_duration", None) or (
+            response.get("load_duration") if isinstance(response, dict) else 0
+        ) or 0
+        pe_count = getattr(response, "prompt_eval_count", None) or (
+            response.get("prompt_eval_count") if isinstance(response, dict) else 0
+        ) or 0
+        pe_ns = getattr(response, "prompt_eval_duration", None) or (
+            response.get("prompt_eval_duration") if isinstance(response, dict) else 0
+        ) or 0
+        ev_count = getattr(response, "eval_count", None) or (
+            response.get("eval_count") if isinstance(response, dict) else 0
+        ) or 0
+        ev_ns = getattr(response, "eval_duration", None) or (
+            response.get("eval_duration") if isinstance(response, dict) else 0
+        ) or 0
+
+        load_s = load_ns / 1e9
+        pe_s = pe_ns / 1e9
+        ev_s = ev_ns / 1e9
+        tps = (ev_count / ev_s) if ev_s > 0 else 0.0
+        self.last_call_metrics = {
+            "elapsed_s": elapsed,
+            "load_s": load_s,
+            "prompt_eval_count": int(pe_count),
+            "prompt_eval_s": pe_s,
+            "eval_count": int(ev_count),
+            "eval_s": ev_s,
+            "tokens_per_sec": tps,
+        }
+
         if debug:
-            elapsed = time.perf_counter() - start
             print(
-                f"[DEBUG_LLM] <- elapsed={elapsed:.2f}s "
+                f"[DEBUG_LLM] <- elapsed={elapsed:.2f}s load={load_s:.2f}s "
+                f"prompt_eval={pe_s:.2f}s({pe_count}tok) "
+                f"eval={ev_s:.2f}s({ev_count}tok,{tps:.2f}tok/s) "
                 f"content={self.text_from_message(response)!r} "
                 f"tool_calls={self.get_tool_calls(response)!r}"
             )
