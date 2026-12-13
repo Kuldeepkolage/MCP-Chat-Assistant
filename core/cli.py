@@ -224,6 +224,10 @@ class CliApp:
                 await asyncio.sleep(0)
                 try:
                     response = await self.agent.run(user_input)
+                except (KeyboardInterrupt, EOFError, asyncio.CancelledError):
+                    raise
+                except Exception as exc:
+                    response = f"Error: {exc}"
                 finally:
                     thinking_task.cancel()
                     try:

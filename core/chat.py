@@ -2,6 +2,7 @@ import asyncio
 import os
 import threading
 import time
+import traceback
 import uuid
 from typing import Any, Optional
 
@@ -208,6 +209,27 @@ class Chat:
                         f"Request timed out after waiting {self.request_timeout:.0f}s "
                         f"for model '{self.llm_service.model}'."
                     )
+                except ConnectionError:
+                    cancel_event.set()
+                    self.messages = self.messages[:history_checkpoint]
+                    if os.getenv("DEBUG_LLM") == "1":
+                        traceback.print_exc()
+                    return (
+                        "Error: Could not connect to local Ollama server. "
+                        "Ensure Ollama is running (e.g., scripts\\start_ollama_gpu.ps1) and try again."
+                    )
+                except Exception as exc:
+                    cancel_event.set()
+                    self.messages = self.messages[:history_checkpoint]
+                    if os.getenv("DEBUG_LLM") == "1":
+                        traceback.print_exc()
+                    msg = str(exc)
+                    if "connect" in msg.lower() or "connection" in msg.lower():
+                        return (
+                            "Error: Could not connect to local Ollama server. "
+                            "Ensure Ollama is running and try again."
+                        )
+                    return f"Error from model '{self.llm_service.model}': {msg}"
 
                 llm_total_s += time.perf_counter() - gen_t0
                 call_m = getattr(self.llm_service, "last_call_metrics", {}) or {}

@@ -35,14 +35,24 @@ class CliChat(Chat):
 
     async def _extract_resources(self, query: str) -> str:
         mentions = [word[1:] for word in query.split() if word.startswith("@")]
+        if not mentions:
+            self._last_injected_docs = set()
+            return ""
 
-        doc_ids = await self.list_docs_ids()
+        try:
+            doc_ids = await self.list_docs_ids()
+        except Exception:
+            self._last_injected_docs = set()
+            return ""
+
         mentioned_docs: list[Tuple[str, str]] = []
-
         for doc_id in doc_ids:
             if doc_id in mentions:
-                content = await self.get_doc_content(doc_id)
-                mentioned_docs.append((doc_id, content))
+                try:
+                    content = await self.get_doc_content(doc_id)
+                    mentioned_docs.append((doc_id, content))
+                except Exception:
+                    continue
 
         self._last_injected_docs = {doc_id.lower() for doc_id, _ in mentioned_docs}
 
