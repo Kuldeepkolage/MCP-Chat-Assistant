@@ -25,37 +25,36 @@ User (prompt_toolkit CLI: core/cli.py)
 ```
 
 ### Key Components
+- **Deterministic Intent Router (`core/router.py`, `core/chat.py`)**: Attaches MCP tools only when the query has knowledge-base or document intent. Greetings, general-knowledge questions, follow-ups, and `@filename`-only queries run without tool schemas (1 generation per turn), and duplicate `read_doc_contents` calls for already-injected `@filename` documents are blocked.
 - **Context Injection (`@filename`)**: Reads the full document via MCP resource `docs://documents/{doc_id}` and injects it into `<context>` in the prompt (not vector RAG).
-- **RAG Knowledge Base Tool (`search_knowledge_base`)**: Exposes `search_knowledge_base(query, top_k)` as an MCP tool backed by `BM25Retriever` (default, `rank-bm25`) or `EmbeddingRetriever` (`ollama.embed` + NumPy cosine similarity, persisted to `data/index/`).
-- **Local Tool Calling (`core/tools.py`, `core/chat.py`)**: Converts MCP tool schemas to Ollama `function` tool format, executes tool calls via `MCPClient`, and appends `role: "tool"` responses back into the model loop.
+- **RAG Knowledge Base Tool (`search_knowledge_base`)**: Exposes `search_knowledge_base(query, top_k)` as an MCP tool backed by `BM25Retriever` (default, `rank-bm25`, with stopword removal, zero-score dropping, relative-score cutoff, and query-coverage gating) or `EmbeddingRetriever` (`ollama.embed` + NumPy cosine similarity, persisted to `data/index/`).
+- **Local Tool Calling (`core/tools.py`, `core/chat.py`)**: Converts MCP tool schemas to Ollama `function` tool format, validates/coerces tool arguments (`top_k` coerced to `int` and clamped to `1..5`), restricts plain-text JSON fallback to whole-message JSON when tools were attached, and appends `role: "tool"` responses back into the model loop.
+- **Timeout & Cancellation (`core/ollama_service.py`, `core/chat.py`)**: Uses streaming with an inactivity timeout (`OLLAMA_INACTIVITY_TIMEOUT`, default `60s`), overall request cap (`OLLAMA_TIMEOUT`, default `180s`), request-ID tracking, and history rollback on timeout/Ctrl+C.
 - **Evaluations (`evals/`)**:
   - `evals/golden_dataset.jsonl`: **40** draft questions (**34** in-scope with source passages + **6** out-of-scope) over the committed `data/docs/` corpus.
-  - `evals/retrieval_eval.py`: Computes `Hit Rate@1`, `Hit Rate@3`, `Hit Rate@5`, and `MRR@5` (runs **in CI** and locally, no LLM required).
+  - `evals/retrieval_eval.py`: Computes `Hit Rate@1`, `Hit Rate@3`, `Hit Rate@5`, `MRR@5`, and `Out-of-Scope FP Rate` (runs **in CI** and locally, no LLM required).
   - `evals/answer_eval.py`: Runs full RAG (`retriever` + `OllamaService`) and checks keyword coverage, source citation, and out-of-scope refusal (**mocked in CI**; live model run is **local-only**).
+  - `evals/smoke_eval.py`: Single-command live Ollama smoke suite for direct, `@file`, MCP read, and RAG turns.
 
 ---
 
 ## Measured Results (Verified)
 
-### BM25 Retrieval Baseline (`evals.retrieval_eval`)
-Measured on the committed `data/docs/` corpus (**10** PDF documents, **131** chunks with `chunk_size=600`, `overlap=100`) and `evals/golden_dataset.jsonl` (**34** in-scope + **6** out-of-scope = **40** questions):
+### BM25 Retrieval (`evals.retrieval_eval`)
+- **Tracked corpus (`10` PDFs, `131` chunks, `chunk_size=600`, `overlap=100`)**:
+  - `Hit Rate@1`: `0.9706 (97.1%)` (up from `91.2%`)
+  - `Hit Rate@3`: `0.9706 (97.1%)`
+  - `Hit Rate@5`: `1.0000 (100.0%)`
+  - `MRR@5`: `0.9765` (up from `0.9471`)
+  - `Out-of-Scope FP Rate`: `0.3333 (33.3%)` (down from `100.0%` before filtering)
+- **Full local corpus (`262` chunks, matching `mcp_server.py`)**:
+  - `Hit Rate@1`: `0.8235 (82.4%)`, `Hit Rate@3`: `0.8824 (88.2%)`, `MRR@5`: `0.8480`, `Out-of-Scope FP Rate`: `0.3333 (33.3%)` (down from `100.0%`). *(Local `- Copy.pdf` files sort before canonical tracked names and win deduplication in `rag/loader.py`, accounting for the difference vs. the tracked corpus.)*
+- CI enforces a regression gate of **`Hit Rate@3 >= 0.90`** on the tracked corpus in `tests/test_retrieval_eval.py`.
 
-| Metric | Measured Value |
-|---|---:|
-| Hit Rate@1 | 0.9118 (91.2%) |
-| Hit Rate@3 | 0.9706 (97.1%) |
-| Hit Rate@5 | 1.0000 (100.0%) |
-| MRR@5 | 0.9471 |
-
-| Question Type | Count | Hit@1 | Hit@3 | Hit@5 | MRR |
-|---|---:|---:|---:|---:|---:|
-| comparison | 1 | 1.000 | 1.000 | 1.000 | 1.000 |
-| factual | 18 | 0.889 | 0.944 | 1.000 | 0.928 |
-| list | 5 | 0.800 | 1.000 | 1.000 | 0.900 |
-| numeric | 10 | 1.000 | 1.000 | 1.000 | 1.000 |
-
-- CI enforces a regression gate of **`Hit Rate@3 >= 0.90`** in `tests/test_retrieval_eval.py`.
-- **Not yet measured live:** `evals/answer_eval.py` against a live Ollama model and `EmbeddingRetriever` against a pulled Ollama embedding model have been verified with mocked/deterministic tests only.
+### Hardware & Direct Ollama Baseline (Dell Inspiron 15 3530, i7-1355U, 16 GB RAM, Intel Iris Xe Vulkan)
+- `llama3.1:latest` (`5.3 GB`, context `4096`, `100% GPU`, `33/33` layers offloaded via `ggml-vulkan.dll`):
+  - Direct Ollama (`"Write a two-sentence overview of TCP."`, `num_predict=64`): `load=43.95s` (cold), `prompt_eval=1.67s (19 tok)`, `eval=22.26s (64 tok, 2.88 tok/s)`, `total=68.05s`.
+  - RAM: `15.69 GB` total, `8.13 GB` used (`7.57 GB` avail) before model load -> `15.11 GB` used (`0.58 GB` avail) after model load. Because available RAM dropped below `1.0 GB` after loading the `5.3 GB` model into shared memory, the multi-turn live app smoke run was halted by the safety guard.
 
 ---
 
@@ -101,24 +100,25 @@ Optional retriever flag (overrides `RETRIEVER_TYPE`):
 .\.venv\Scripts\python.exe main.py --retriever embeddings
 ```
 
-### Run Unit & Integration Tests (CI + Local)
-Runs all offline/mocked tests plus the retrieval `Hit Rate@3 >= 0.90` gate (`live_ollama` tests are skipped unless `RUN_LIVE_OLLAMA=1`):
+### Run Fast Unit & Integration Suite (CI + Local)
+Runs all offline/fake-model tests, the 25-item regression suite, and the retrieval `Hit Rate@3 >= 0.90` gate (`live_ollama` tests are skipped unless `RUN_LIVE_OLLAMA=1`):
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -v
 ```
-Latest measured suite result: **`40 passed, 1 skipped`**.
+Latest measured fast suite result: **`69 passed, 1 skipped`**.
 
 ### Run Retrieval Evals (CI + Local, No LLM Required)
 ```powershell
 .\.venv\Scripts\python.exe -m evals.retrieval_eval
 ```
 
-### Run Live Answer Evals (Local-Only, Requires Running Ollama + Pulled Model)
+### Run Live Smoke Set (Local-Only, Requires Running Ollama + Pulled Model)
+```powershell
+.\.venv\Scripts\python.exe -m evals.smoke_eval
+```
+Or run live answer evals / pytest live marker:
 ```powershell
 .\.venv\Scripts\python.exe -m evals.answer_eval
-```
-Or enable the live pytest marker locally:
-```powershell
 $env:RUN_LIVE_OLLAMA="1"; .\.venv\Scripts\python.exe -m pytest -v -m live_ollama
 ```
 
