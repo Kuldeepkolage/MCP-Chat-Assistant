@@ -45,6 +45,7 @@ def evaluate_retrieval(
     retriever: Retriever,
     dataset: list[dict[str, Any]],
     ks: tuple[int, ...] = (1, 3, 5),
+    use_acceptable_sources: bool = False,
 ) -> dict[str, Any]:
     """Compute hit_rate@k and MRR for in-scope questions in dataset."""
     max_k = max(ks)
@@ -60,10 +61,15 @@ def evaluate_retrieval(
         results = retriever.search(row["question"], top_k=max_k)
         sources = [r.source for r in results]
         expected = row["expected_source"]
+        allowed = (
+            set(row.get("acceptable_sources") or [expected])
+            if use_acceptable_sources
+            else {expected}
+        )
 
         rank: Optional[int] = None
         for idx, src in enumerate(sources, start=1):
-            if src == expected:
+            if src in allowed:
                 rank = idx
                 break
 
@@ -212,12 +218,17 @@ def main(argv: Optional[list[str]] = None) -> None:
             if d["top_source"] not in allowed:
                 d["top_source"] = "[local-only-doc]"
 
-    print(format_report_table(report_all, label=scope_label))
+    print(format_report_table(report_all, label=f"{scope_label} [strict]"))
+    rep_neardup = evaluate_retrieval(retriever, dataset, use_acceptable_sources=True)
+    print()
+    print(format_report_table(rep_neardup, label=f"{scope_label} [near_dup_accepted]"))
     if post_rows:
         print()
-        print(format_report_table(evaluate_retrieval(retriever, baseline_rows), label=f"{scope_label} [baseline 40q]"))
+        print(format_report_table(evaluate_retrieval(retriever, baseline_rows), label=f"{scope_label} [baseline 40q strict]"))
         print()
-        print(format_report_table(evaluate_retrieval(retriever, post_rows), label=f"{scope_label} [post_tuning {len(post_rows)}q]"))
+        print(format_report_table(evaluate_retrieval(retriever, post_rows), label=f"{scope_label} [post_tuning {len(post_rows)}q strict]"))
+        print()
+        print(format_report_table(evaluate_retrieval(retriever, post_rows, use_acceptable_sources=True), label=f"{scope_label} [post_tuning {len(post_rows)}q near_dup_accepted]"))
 
 
 if __name__ == "__main__":
