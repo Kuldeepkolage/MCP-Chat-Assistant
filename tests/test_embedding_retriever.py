@@ -117,6 +117,11 @@ def test_create_retriever_switches_by_arg_or_env(monkeypatch):
     )
     assert isinstance(emb, EmbeddingRetriever)
 
+    monkeypatch.delenv("RETRIEVER_TYPE", raising=False)
+    with patch("rag.retriever.ollama.embed") as mock_embed:
+        assert isinstance(create_retriever(chunks), BM25Retriever)
+        mock_embed.assert_not_called()
+
     monkeypatch.setenv("RETRIEVER_TYPE", "bm25")
     assert isinstance(create_retriever(chunks), BM25Retriever)
 
