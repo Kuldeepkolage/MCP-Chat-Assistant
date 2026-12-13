@@ -3,20 +3,26 @@ import os
 from typing import Optional
 
 from core.ollama_service import OllamaService
-from mcp_client import MCPClient
+from core.router import route_query
 from core.tools import ToolManager
+from mcp_client import MCPClient
 
 DEFAULT_SYSTEM_PROMPT = (
-    "You are a helpful local AI assistant.\n"
-    "- Answer greetings, casual conversation, and general questions directly WITHOUT calling any tools.\n"
-    "- If document content is already provided in <context>, answer directly from it WITHOUT calling tools.\n"
-    "- Use read_doc_contents or edit_document only when asked to read or edit a specific document not already provided.\n"
-    "- Use search_knowledge_base ONLY for questions seeking facts from the loaded knowledge base documents (prefer top_k=3)."
+    "You are a helpful, concise local AI assistant. "
+    "Answer directly using your knowledge and the conversation context."
+)
+
+TOOL_SYSTEM_PROMPT = (
+    "You are a helpful local AI assistant with access to document and knowledge-base tools.\n"
+    "- Use read_doc_contents or edit_document only for named documents not already provided in context.\n"
+    "- Use search_knowledge_base for facts from the loaded knowledge base (prefer top_k=3).\n"
+    "- Answer general parts of a question directly without mentioning the knowledge base."
 )
 
 
 class Chat:
     MAX_TOOL_ITERATIONS = 10
+    MAX_HISTORY_MESSAGES = 20
 
     def __init__(
         self,
@@ -25,16 +31,29 @@ class Chat:
         system_prompt: Optional[str] = DEFAULT_SYSTEM_PROMPT,
         max_iterations: int = MAX_TOOL_ITERATIONS,
         request_timeout: Optional[float] = None,
+        max_history_messages: int = MAX_HISTORY_MESSAGES,
     ):
         self.llm_service: OllamaService = llm_service
         self.clients: dict[str, MCPClient] = clients
         self.system_prompt: Optional[str] = system_prompt
         self.max_iterations: int = max_iterations
+        self.max_history_messages: int = max_history_messages
         if request_timeout is not None:
             self.request_timeout: float = request_timeout
         else:
             self.request_timeout = float(os.getenv("OLLAMA_TIMEOUT", "180"))
         self.messages: list = []
+
+    def _trim_history(self) -> None:
+        """Keep recent conversation turns within max_history_messages, starting on a user turn."""
+        if self.max_history_messages <= 0 or len(self.messages) <= self.max_history_messages:
+            return
+        trimmed = self.messages[-self.max_history_messages :]
+        for idx, msg in enumerate(trimmed):
+            if msg.get("role") == "user":
+                self.messages = trimmed[idx:]
+                return
+        self.messages = trimmed
 
     async def _process_query(self, query: str):
         self.messages.append({"role": "user", "content": query})
@@ -46,7 +65,34 @@ class Chat:
         final_text_response = ""
 
         await self._process_query(query)
-        tools = await ToolManager.get_all_tools(self.clients)
+        self._trim_history()
+
+        injected_docs: set[str] = getattr(self, "_last_injected_docs", set())
+        is_command: bool = getattr(self, "_last_was_command", False)
+        available_doc_ids: list[str] = []
+        if hasattr(self, "list_docs_ids"):
+            try:
+                available_doc_ids = await self.list_docs_ids()
+            except Exception:
+                available_doc_ids = []
+
+        route = route_query(
+            query=query,
+            available_doc_ids=available_doc_ids,
+            injected_docs=injected_docs,
+            is_command=is_command,
+        )
+        tools = await ToolManager.get_all_tools(self.clients) if route.attach_tools else []
+
+        active_system_prompt = self.system_prompt
+        if route.attach_tools and self.system_prompt == DEFAULT_SYSTEM_PROMPT:
+            active_system_prompt = TOOL_SYSTEM_PROMPT
+
+        if os.getenv("DEBUG_LLM") == "1":
+            print(
+                f"[DEBUG_LLM] route attach_tools={route.attach_tools} "
+                f"reason={route.reason} injected_docs={sorted(injected_docs)}"
+            )
 
         response = None
         for iteration in range(1, self.max_iterations + 1):
@@ -57,8 +103,8 @@ class Chat:
                     asyncio.to_thread(
                         self.llm_service.chat,
                         messages=self.messages,
-                        system=self.system_prompt,
-                        tools=tools,
+                        system=active_system_prompt,
+                        tools=tools or None,
                     ),
                     timeout=self.request_timeout,
                 )
@@ -70,7 +116,7 @@ class Chat:
 
             self.llm_service.add_assistant_message(self.messages, response)
 
-            tool_calls = self.llm_service.get_tool_calls(response)
+            tool_calls = self.llm_service.get_tool_calls(response) if tools else []
             if not tool_calls and tools:
                 tool_calls = ToolManager.extract_tool_calls_from_content(
                     self.llm_service.text_from_message(response),
@@ -93,6 +139,7 @@ class Chat:
                     self.clients,
                     response,
                     tool_calls_override=tool_calls,
+                    blocked_read_docs=injected_docs,
                 )
                 if os.getenv("DEBUG_LLM") == "1":
                     print(f"[DEBUG_LLM] tool_messages={tool_messages}")

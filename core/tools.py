@@ -229,6 +229,7 @@ class ToolManager:
         clients: dict[str, MCPClient],
         response: Any,
         tool_calls_override: Optional[list[Any]] = None,
+        blocked_read_docs: Optional[set[str]] = None,
     ) -> list[dict[str, str]]:
         """Execute all Ollama tool calls against MCP clients and return tool messages."""
         tool_calls = (
@@ -252,6 +253,24 @@ class ToolManager:
                         "role": "tool",
                         "tool_name": tool_name,
                         "content": f"Error: Could not find tool '{tool_name}'.",
+                    }
+                )
+                continue
+
+            if (
+                tool_name == "read_doc_contents"
+                and blocked_read_docs
+                and str(tool_input.get("doc_id", "")).lower() in blocked_read_docs
+            ):
+                doc_id = tool_input.get("doc_id", "")
+                tool_messages.append(
+                    {
+                        "role": "tool",
+                        "tool_name": tool_name,
+                        "content": (
+                            f"Notice: '{doc_id}' is already provided in the conversation context; "
+                            "answer directly from that content without re-reading."
+                        ),
                     }
                 )
                 continue

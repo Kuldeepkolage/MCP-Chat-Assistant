@@ -16,6 +16,8 @@ class CliChat(Chat):
         super().__init__(clients=clients, llm_service=llm_service)
 
         self.doc_client: MCPClient = doc_client
+        self._last_injected_docs: set[str] = set()
+        self._last_was_command: bool = False
 
     async def list_prompts(self) -> list[Prompt]:
         return await self.doc_client.list_prompts()
@@ -41,6 +43,8 @@ class CliChat(Chat):
             if doc_id in mentions:
                 content = await self.get_doc_content(doc_id)
                 mentioned_docs.append((doc_id, content))
+
+        self._last_injected_docs = {doc_id.lower() for doc_id, _ in mentioned_docs}
 
         return "".join(
             f'\n<document id="{doc_id}">\n{content}\n</document>\n'
@@ -81,7 +85,10 @@ class CliChat(Chat):
         return True
 
     async def _process_query(self, query: str):
+        self._last_injected_docs = set()
+        self._last_was_command = False
         if await self._process_command(query):
+            self._last_was_command = True
             return
 
         added_resources = await self._extract_resources(query)
@@ -100,8 +107,7 @@ class CliChat(Chat):
         {added_resources}
         </context>
 
-        The full document content is already included above, so do NOT call any tools.
-        Respond with the facts from the document directly and concisely, without mentioning the <context> tags.
+        Answer concisely and directly from the provided document content.
         """
 
         self.messages.append({"role": "user", "content": prompt})
