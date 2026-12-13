@@ -11,10 +11,13 @@ MIN_HIT_RATE_AT_3 = 0.90
 
 def test_golden_dataset_has_required_fields_and_draft_status():
     rows = load_golden_dataset()
-    assert 30 <= len(rows) <= 50
+    assert len(rows) >= 50
 
     out_of_scope = [r for r in rows if r.get("type") == "out_of_scope"]
-    assert len(out_of_scope) >= 5
+    assert len(out_of_scope) >= 11
+
+    post_tuning = [r for r in rows if r.get("split") == "post_tuning"]
+    assert len(post_tuning) >= 10
 
     for row in rows:
         assert row.get("status") == "DRAFT"

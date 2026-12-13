@@ -183,9 +183,16 @@ def build_bm25_retriever(
 
 def main() -> None:
     dataset = load_golden_dataset()
+    baseline_rows = [r for r in dataset if r.get("split") != "post_tuning"]
+    post_rows = [r for r in dataset if r.get("split") == "post_tuning"]
+
     retriever = build_bm25_retriever(use_tracked_only=False)
-    report = evaluate_retrieval(retriever, dataset)
-    print(format_report_table(report, label=f"BM25 Local ({len(retriever.chunks)} chunks)"))
+    print(format_report_table(evaluate_retrieval(retriever, dataset), label=f"BM25 Local All ({len(retriever.chunks)} chunks)"))
+    if post_rows:
+        print()
+        print(format_report_table(evaluate_retrieval(retriever, baseline_rows), label="BM25 Local (baseline 40q)"))
+        print()
+        print(format_report_table(evaluate_retrieval(retriever, post_rows), label=f"BM25 Local (post_tuning {len(post_rows)}q)"))
 
 
 if __name__ == "__main__":
