@@ -25,12 +25,12 @@ flowchart TD
 
 ### Key Components
 - **Deterministic Intent Router (`core/router.py`, `core/chat.py`)**: Attaches MCP tools only when the query has knowledge-base or document intent. Greetings, general-knowledge questions, follow-ups, and `@filename`-only queries run without tool schemas (1 generation per turn), and duplicate `read_doc_contents` calls for already-injected `@filename` documents are blocked.
-- **Context Injection (`@filename`)**: Reads the full document via MCP resource `docs://documents/{doc_id}` and injects it into `<context>` in the prompt (not vector RAG).
-- **RAG Knowledge Base Tool (`search_knowledge_base`)**: Exposes `search_knowledge_base(query, top_k)` as an MCP tool backed by `BM25Retriever` (default, `rank-bm25`, with stopword removal, zero-score dropping, relative-score cutoff, and query-coverage gating) or `EmbeddingRetriever` (`ollama.embed` + NumPy cosine similarity, persisted to `data/index/`).
+- **Context Injection & MCP Doc Tools (`@filename`, `mcp_server.py`)**: `read_doc_contents`, `edit_document`, and `docs://documents/{doc_id}` operate on `mcp_server.py`'s **in-memory `docs` dictionary** (`deposition.md`, `report.pdf`, `financials.docx`, `outlook.pdf`, `plan.md`, `spec.txt`), leaving real disk files untouched.
+- **RAG Knowledge Base Tool (`search_knowledge_base`)**: Searches documents loaded from `data/docs` using `BM25Retriever` (default, `rank-bm25`, with stopword removal, zero-score dropping, relative-score cutoff, query-coverage gating, and line-start numbered-item extraction) or `EmbeddingRetriever` (`ollama.embed` + NumPy cosine similarity, persisted to `data/index/`).
 - **Local Tool Calling (`core/tools.py`, `core/chat.py`)**: Converts MCP tool schemas to Ollama `function` tool format, validates/coerces tool arguments (`top_k` coerced to `int` and clamped to `1..5`), restricts plain-text JSON fallback to whole-message JSON when tools were attached, and appends `role: "tool"` responses back into the model loop.
 - **Timeout & Cancellation (`core/ollama_service.py`, `core/chat.py`)**: Uses streaming with an inactivity timeout (`OLLAMA_INACTIVITY_TIMEOUT`, default `60s`), overall request cap (`OLLAMA_TIMEOUT`, default `180s`), request-ID tracking, and history rollback on timeout/Ctrl+C.
 - **Evaluations (`evals/`)**:
-  - `evals/golden_dataset.jsonl`: **52** questions (**40** tuned-era baseline + **12** held-out `post_tuning`) over the committed `10`-PDF `data/docs/` corpus.
+  - `evals/golden_dataset.jsonl`: **60** questions (**40** tuned-era baseline + **20** held-out `post_tuning`, including **6** in-scope + **2** out-of-scope numbered-item queries) over the committed `10`-PDF `data/docs/` corpus.
   - `evals/retrieval_eval.py`: Computes `Hit Rate@1`, `Hit Rate@3`, `Hit Rate@5`, `MRR@5`, and `Out-of-Scope FP Rate` (runs **in CI** and locally, no LLM required).
   - `evals/answer_eval.py`: Runs full RAG (`retriever` + `OllamaService`) and checks keyword coverage, source citation, and out-of-scope refusal (**mocked in CI**; live model run is **local-only**).
   - `evals/run_all.py`: Generates [docs/EVAL_REPORT.md](docs/EVAL_REPORT.md) offline while preserving complete live smoke latency tables.
@@ -39,25 +39,26 @@ flowchart TD
 
 ## What It Can and Cannot Do
 
-### Verified Live (Manual & Smoke Runs with `llama3.1`)
-- Greetings, general-knowledge questions (e.g., DNS, Markov Decision Process from model knowledge by design), and in-session follow-ups (`"Explain it with an example"`).
-- `@filename` document context injection (e.g., `@deposition.md`), `/summarize` command without id, and fresh-session isolation (no cross-session history).
-- Real-time weather/live-data refusal (verified live in manual session; deterministic `0`-gen guard also verified by tests).
-- Warm `llama3.1` inference on Intel Iris Xe Vulkan (`4.34–5.94 tok/s`, `100% GPU`, `33/33` layers offloaded).
+### Verified Live (`docs/live_smoke_results.md` `2026-12-13 22:30:57` & Manual Sessions with `llama3.1`)
+- Greetings, general-knowledge questions (DNS, capital of Japan, Markov Decision Process from model knowledge by design), and in-session follow-ups (`"Explain it with an example"`).
+- `@filename` document context injection (`@deposition.md`), `/summarize` without id, and fresh-session isolation (no cross-session history).
+- Deterministic `0`-gen verbatim `Read deposition.md`, `0`-gen `@does_not_exist.md` missing-doc reply, and `0`-gen real-time weather refusal (`2026-12-13 22:30:57` smoke run).
+- Knowledge-base RAG (`Bayes' theorem` grounded, `cooking pasta` abstention) and warm `llama3.1` inference on Intel Iris Xe Vulkan (`5.08–6.02 tok/s`, `1.05–1.55 GB` avail RAM, `100% GPU`).
 
 ### Verified by Tests Only (Offline / Fake-Model Suite, Needs Live Re-Run)
-- Tool scoping per route (KB-only attaches only `search_knowledge_base`; doc-only attaches only `read_doc_contents` + `edit_document`).
-- Deterministic verbatim document reads (`0` gens) and deterministic missing-document replies (`0` gens).
-- Deterministic memory-honesty guard (`0` gens for `"store this in your memory"` / `"what did I tell you last time"`).
-- Deterministic practice-questions note and merged per-file `Sources:` omitted from history.
-- Smoke script RAM safety (`docs/live_smoke_partial.md` on abort, `logs/smoke/` archiving, `< 8 GB` pre-load warning).
+- Tool scoping per route (`kb_intent` -> `search_knowledge_base` only; `doc_intent` -> `read_doc_contents` + `edit_document` only).
+- Compound edit+read routing (`add the line "Reviewed" to deposition.md then Read deposition.md` routes to model with `edit_document` attached).
+- Deterministic `0`-gen bare `continue` guard after complete/deterministic replies (`_last_reply_truncated` tracking).
+- Deterministic `0`-gen memory-honesty guard (`"store this in your memory"` / `"what did I tell you last time"`).
+- Numbered-item lookup & line-start extraction (`question 8` -> diabetes test; `question 99` -> `"I could not locate item 99..."`).
+- Deterministic practice-questions note, merged per-file `Sources:` omitted from history, `14/14` dry-run smoke script, and **CLI token streaming + mid-generation Ctrl+C** (not yet verified live).
 
 ### Limitations
 - **8B model instruction following**: `llama3.1` 8B can ignore prompt-only instructions and should not be trusted for unverified arithmetic.
 - **Keyword routing**: General questions use model knowledge unless you say `"my knowledge base"`, `"question bank"`, or name a document.
-- **Lexical BM25 matching**: Matches words, not meaning; cannot reliably disambiguate bare numbered items (e.g. `"question 8"` / `"Q8"`) across papers, and `25.0%` (`3/12`) out-of-scope combined queries still return lexical hits.
+- **Lexical BM25 matching**: Matches words, not meaning; `21.4%` (`3/14`) out-of-scope combined queries still return lexical hits.
 - **Text PDFs only**: Scanned image PDFs (`< 20` extractable chars) are skipped.
-- **Hardware & RAM floor**: ~`4–6 tok/s` on Intel Iris Xe Vulkan; loading `llama3.1` (`5.3 GB`) leaves ~`1 GB` RAM headroom on `16 GB` shared memory.
+- **Hardware & RAM floor**: ~`5.08–6.02 tok/s` warm on Intel Iris Xe Vulkan (`2.88 tok/s` cold baseline); loading `llama3.1` (`5.3 GB`) leaves ~`1 GB` RAM headroom on `16 GB` shared memory.
 - **No persistent memory**: Only sees the current session's conversation.
 - **Command line only**: Interactive terminal UI (`prompt_toolkit`), no web GUI.
 
@@ -68,12 +69,12 @@ flowchart TD
 ### BM25 Retrieval (`evals.retrieval_eval`)
 - **Tracked corpus (`10` PDFs, `131` chunks, `chunk_size=600`, `overlap=100`)**:
   - **Baseline (`40q`, 34 in / 6 out)**: `Hit@1=97.1%`, `Hit@3=97.1%`, `Hit@5=100.0%`, `MRR@5=0.9765`, `Out-of-Scope FP=33.3%`.
-  - **Post-tuning (`12q`, small `n=6` in / `6` out)**: `Hit@1/3=83.3%` strict (`100.0%` `near_dup_accepted`), `Hit@5=100.0%`, `MRR@5=0.8667` (`1.0000`), `Out-of-Scope FP=16.7%`.
-  - **Combined (`52q`, 40 in / 12 out)**: `Hit@1/3=95.0%` strict (`97.5%` `near_dup_accepted`), `Hit@5=100.0%`, `MRR@5=0.9600` (`0.9800`), `Out-of-Scope FP=25.0%`.
+  - **Post-tuning (`20q`, 12 in / 8 out)**: `Hit@1/3=91.7%` strict (`100.0%` `near_dup_accepted`), `Hit@5=100.0%`, `MRR@5=0.9333` (`1.0000`), `Out-of-Scope FP=12.5%` (including `6/6` `numbered_item` at `Hit@1/3/5=100.0%`).
+  - **Combined (`60q`, 46 in / 14 out)**: `Hit@1/3=95.7%` strict (`97.8%` `near_dup_accepted`), `Hit@5=100.0%`, `MRR@5=0.9652` (`0.9826`), `Out-of-Scope FP=21.4%`.
 - **Full local corpus (`262` chunks, `--local` flag, local-only / not reproducible)**:
   - Baseline `40q`: `Hit@1=82.4%`, `Hit@3=88.2%`, `MRR@5=0.8480`, `Out-of-Scope FP=33.3%`. *(Local `- Copy.pdf` files sort before canonical tracked names and win deduplication in `rag/loader.py`.)*
 - CI enforces a regression gate of **`Hit Rate@3 >= 0.90`** on the tracked corpus in `tests/test_retrieval_eval.py`.
-- **Offline fast suite (`pytest -v`)**: **`108 passed, 1 skipped`** (`test_live_answer_eval_with_ollama` skipped without `--run-live`).
+- **Offline fast suite (`pytest -v`)**: **`117 passed, 1 skipped`** (`test_live_answer_eval_with_ollama` skipped without `--run-live`).
 
 ### Hardware & Direct Ollama Baseline (Dell Inspiron 15 3530, i7-1355U, 16 GB RAM, Intel Iris Xe Vulkan)
 - `llama3.1:latest` (`5.3 GB`, context `4096`, `100% GPU`, `33/33` layers offloaded via `ggml-vulkan.dll`):
