@@ -299,11 +299,8 @@ class ToolManager:
                 content_text = "\n".join(parts) if parts else "Tool executed successfully."
                 if getattr(tool_output, "isError", False):
                     content_text = f"Tool error: {content_text}"
-                elif tool_name == "search_knowledge_base":
-                    if content_text.strip() == "[]":
-                        content_text = NO_RESULTS_MESSAGE
-                    else:
-                        content_text = f"{content_text}\n\n{GROUNDING_NOTE}"
+                elif tool_name == "search_knowledge_base" and content_text.strip() == "[]":
+                    content_text = NO_RESULTS_MESSAGE
             except Exception as exc:
                 content_text = f"Error executing tool '{tool_name}': {exc}"
 

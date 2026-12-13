@@ -92,7 +92,9 @@ async def test_tool_manager_adds_no_results_or_grounding_note_for_kb_search():
         isError=False,
     )
     hit_msgs = await ToolManager.execute_tool_requests({"doc_client": mock_client}, tc)
-    assert GROUNDING_NOTE in hit_msgs[0]["content"]
+    import json as _json
+    parsed = _json.loads(hit_msgs[0]["content"])
+    assert parsed[0]["source"] == "a.pdf"
 
 
 def test_deterministic_grounding_helpers():
