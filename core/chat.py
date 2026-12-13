@@ -1,3 +1,4 @@
+import asyncio
 import os
 from typing import Optional
 
@@ -22,10 +23,17 @@ class Chat:
         llm_service: OllamaService,
         clients: dict[str, MCPClient],
         system_prompt: Optional[str] = DEFAULT_SYSTEM_PROMPT,
+        max_iterations: int = MAX_TOOL_ITERATIONS,
+        request_timeout: Optional[float] = None,
     ):
         self.llm_service: OllamaService = llm_service
         self.clients: dict[str, MCPClient] = clients
         self.system_prompt: Optional[str] = system_prompt
+        self.max_iterations: int = max_iterations
+        if request_timeout is not None:
+            self.request_timeout: float = request_timeout
+        else:
+            self.request_timeout = float(os.getenv("OLLAMA_TIMEOUT", "180"))
         self.messages: list = []
 
     async def _process_query(self, query: str):
@@ -40,14 +48,25 @@ class Chat:
         await self._process_query(query)
         tools = await ToolManager.get_all_tools(self.clients)
 
-        for iteration in range(1, self.MAX_TOOL_ITERATIONS + 1):
+        response = None
+        for iteration in range(1, self.max_iterations + 1):
             if os.getenv("DEBUG_LLM") == "1":
-                print(f"[DEBUG_LLM] chat iteration={iteration}/{self.MAX_TOOL_ITERATIONS}")
-            response = self.llm_service.chat(
-                messages=self.messages,
-                system=self.system_prompt,
-                tools=tools,
-            )
+                print(f"[DEBUG_LLM] chat iteration={iteration}/{self.max_iterations}")
+            try:
+                response = await asyncio.wait_for(
+                    asyncio.to_thread(
+                        self.llm_service.chat,
+                        messages=self.messages,
+                        system=self.system_prompt,
+                        tools=tools,
+                    ),
+                    timeout=self.request_timeout,
+                )
+            except asyncio.TimeoutError:
+                return (
+                    f"Request timed out after waiting {self.request_timeout:.0f}s "
+                    f"for model '{self.llm_service.model}'."
+                )
 
             self.llm_service.add_assistant_message(self.messages, response)
 
@@ -84,8 +103,8 @@ class Chat:
             break
         else:
             final_text_response = (
-                self.llm_service.text_from_message(response)
-                or "Reached maximum tool-calling iterations without a final response."
+                f"Stopped after reaching the maximum of {self.max_iterations} "
+                "tool-calling iterations without a final response."
             )
 
         return final_text_response

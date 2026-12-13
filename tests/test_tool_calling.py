@@ -196,3 +196,34 @@ async def test_chat_passes_system_prompt_and_tool_descriptions_are_scoped():
     assert captured_kwargs["messages"][0]["content"] == DEFAULT_SYSTEM_PROMPT
 
 
+async def test_chat_stops_at_max_tool_iterations_with_clear_message():
+    def always_tool_call(**kwargs):
+        return make_tool_call_response("read_doc_contents", {"doc_id": "deposition.md"})
+
+    async with MCPClient(command=sys.executable, args=[SERVER_SCRIPT]) as client:
+        llm = OllamaService(model="llama3.1")
+        chat = Chat(llm_service=llm, clients={"doc_client": client}, max_iterations=2)
+        with patch("core.ollama_service.ollama.chat", side_effect=always_tool_call):
+            answer = await chat.run("Read deposition.md")
+
+    assert "maximum of 2 tool-calling iterations" in answer
+
+
+async def test_chat_returns_clear_message_on_request_timeout():
+    import time
+
+    def slow_ollama_chat(**kwargs):
+        time.sleep(0.25)
+        return make_text_response("too late")
+
+    async with MCPClient(command=sys.executable, args=[SERVER_SCRIPT]) as client:
+        llm = OllamaService(model="llama3.1")
+        chat = Chat(llm_service=llm, clients={"doc_client": client}, request_timeout=0.05)
+        with patch("core.ollama_service.ollama.chat", side_effect=slow_ollama_chat):
+            answer = await chat.run("Hello")
+
+    assert "timed out" in answer.lower()
+    assert "llama3.1" in answer
+
+
+

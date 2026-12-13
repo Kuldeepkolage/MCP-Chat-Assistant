@@ -1,3 +1,5 @@
+import asyncio
+import sys
 from typing import List, Optional
 from prompt_toolkit import PromptSession
 from prompt_toolkit.completion import Completer, Completion
@@ -195,6 +197,20 @@ class CliApp:
         except Exception as e:
             print(f"Error refreshing prompts: {e}")
 
+    async def _show_thinking_indicator(self):
+        if not sys.stdout.isatty():
+            print("Thinking...", flush=True)
+            return
+        elapsed = 0
+        try:
+            while True:
+                print(f"\rThinking... ({elapsed}s)", end="", flush=True)
+                await asyncio.sleep(1)
+                elapsed += 1
+        except asyncio.CancelledError:
+            print("\r" + " " * 24 + "\r", end="", flush=True)
+            raise
+
     async def run(self):
         while True:
             try:
@@ -202,7 +218,15 @@ class CliApp:
                 if not user_input.strip():
                     continue
 
-                response = await self.agent.run(user_input)
+                thinking_task = asyncio.create_task(self._show_thinking_indicator())
+                try:
+                    response = await self.agent.run(user_input)
+                finally:
+                    thinking_task.cancel()
+                    try:
+                        await thinking_task
+                    except asyncio.CancelledError:
+                        pass
                 print(f"\nResponse:\n{response}")
 
             except KeyboardInterrupt:
