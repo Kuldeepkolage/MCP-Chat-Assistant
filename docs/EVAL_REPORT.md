@@ -29,7 +29,7 @@
 | numeric | 10 | 1.000 | 1.000 | 1.000 | 1.000 |
 | paraphrase | 3 | 1.000 | 1.000 | 1.000 | 1.000 |
 
-- **Metric note**: `paraphrase = 1.000` measures Hit@1/3/5 on the `3` `post_tuning` paraphrased in-scope questions (`q47`–`q49`). `near_duplicate = 0.667` (`2/3`) reflects `q50` (May 2023 Software Testing paper) missing top-3 because `Kukku's Gift.pdf` chunks 6 and 5 matched `['paper', 'q1e', 'software', 'testing']` and `['q1e', 'software', 'testing', 'tracking']` (not `'2023'`).
+- **Metric note**: `paraphrase = 1.000` measures Hit@1/3/5 on the `3` `post_tuning` paraphrased in-scope questions (`q47`–`q49`). `numbered_item = 1.000` (`6/6`) is a small set authored by the same agent as the fix and `added_after_tuning`. `near_duplicate = 0.667` (`2/3`) reflects `q50` (May 2023 Software Testing paper) missing top-3 because `Kukku's Gift.pdf` chunks 6 and 5 matched `['paper', 'q1e', 'software', 'testing']` and `['q1e', 'software', 'testing', 'tracking']` (not `'2023'`).
 
 ## 4. Routing Suite & Confusion Matrices
 | Set | Total | Accuracy | TP (KB->KB) | TN (Direct->Direct) | FP (Direct->KB) | FN (KB->Direct) |
@@ -46,39 +46,47 @@
 - **History & token budget**: `tests/test_history_compaction.py` — intermediate tool messages and `@file` `<context>` compacted after turn; `1400`-token cap keeps newest turn.
 
 ## 6. Latency (Live Smoke)
-Smoke run timestamp: `2026-12-13 22:30:57`. Measured on `llama3.1` (`num_predict=180`, warm `load=0.01–0.08s`, `4.34–5.94 tok/s`, `1.18–1.46 GB` available RAM). Note: prompts and RAM conditions differ from the earlier audit, so before/after comparisons are **directional**, not a strict like-for-like benchmark.
+Smoke run timestamp: `2026-12-13 23:01:39`. Measured on `llama3.1` (`num_predict=180`, `14/14` turns in `2026-12-13 23:01:39`: cold `load=9.27s`, warm `load=0.02–0.04s`, `4.39–5.08 tok/s`, available RAM fell from `10.01 GB` to `0.95 GB` after model load, leaving ~`1 GB` RAM headroom). Note: prompts and RAM conditions differ from the earlier audit, so before/after comparisons are **directional**, not a strict like-for-like benchmark.
 
 # Live Smoke Test Results
 
-- Timestamp: `2026-12-13 22:30:57`
+- Timestamp: `2026-12-13 23:01:39`
 - Model: `llama3.1` (`num_predict=180`, `ram_guard_gb=0.5`)
-- Turns completed: `10/10`
+- Turns completed: `14/14`
 
 | # | Query | Route | Tools | Gens | Temp | Load(s) | PromptEval | Eval | tok/s | Total(s) | RAM Before->After (GB) | Check |
 |---:|---|---|---|---:|---|---:|---:|---:|---:|---:|---|---|
-| 1 | Hello | `direct_no_tools` | False | 1 | warm | 0.01 | 0.39s/106tok | 3.15s/16tok | 5.08 | 3.59 | 1.54 -> 1.55 | PASS |
-| 2 | What is DNS? | `direct_no_tools` | False | 1 | warm | 0.02 | 0.61s/135tok | 8.96s/48tok | 5.36 | 9.60 | 1.55 -> 1.45 | PASS |
-| 3 | Explain it with an example | `direct_no_tools` | False | 1 | warm | 0.01 | 0.69s/198tok | 13.70s/76tok | 5.55 | 14.43 | 1.45 -> 1.43 | PASS |
-| 4 | What is the capital of Japan? | `direct_no_tools` | False | 1 | warm | 0.02 | 0.73s/290tok | 1.49s/9tok | 6.02 | 2.26 | 1.43 -> 1.43 | PASS |
-| 5 | Tell me about @deposition.md | `injected_at_file_only` | False | 1 | warm | 0.02 | 1.43s/389tok | 2.21s/13tok | 5.89 | 3.69 | 1.43 -> 1.42 | PASS |
-| 6 | Read deposition.md | `verbatim_doc_read` | False | 0 | warm | 0.00 | 0.00s/0tok | 0.00s/0tok | 0.00 | 0.01 | 1.42 -> 1.42 | PASS |
-| 7 | Tell me about @does_not_exist.md | `missing_doc` | False | 0 | warm | 0.00 | 0.00s/0tok | 0.00s/0tok | 0.00 | 0.01 | 1.42 -> 1.42 | PASS |
-| 8 | According to my knowledge base, explain Bayes' theorem | `kb_intent` | True | 2 | warm | 0.03 | 16.20s/2047tok | 24.72s/131tok | 5.30 | 42.71 | 1.42 -> 1.31 | PASS |
-| 9 | What does my knowledge base say about cooking pasta? | `kb_intent` | True | 2 | warm | 0.03 | 5.10s/1757tok | 7.37s/41tok | 5.57 | 12.67 | 1.31 -> 1.05 | PASS |
-| 10 | How is the weather? | `realtime_guard` | False | 0 | warm | 0.00 | 0.00s/0tok | 0.00s/0tok | 0.00 | 0.01 | 1.05 -> 1.05 | PASS |
+| 1 | Hello | `direct_no_tools` | False | 1 | cold | 9.27 | 1.09s/106tok | 3.55s/18tok | 5.08 | 13.94 | 10.01 -> 0.95 | PASS |
+| 2 | What is DNS? | `direct_no_tools` | False | 1 | warm | 0.02 | 0.94s/137tok | 11.19s/56tok | 5.01 | 12.17 | 0.95 -> 0.94 | PASS |
+| 3 | Explain it with an example | `direct_no_tools` | False | 1 | warm | 0.03 | 0.92s/208tok | 29.22s/140tok | 4.79 | 30.18 | 0.94 -> 0.95 | PASS |
+| 4 | Tell me about @deposition.md | `injected_at_file_only` | False | 1 | warm | 0.02 | 1.96s/438tok | 5.51s/27tok | 4.90 | 7.53 | 0.95 -> 0.95 | PASS |
+| 5 | Read deposition.md | `verbatim_doc_read` | False | 0 | warm | 0.00 | 0.00s/0tok | 0.00s/0tok | 0.00 | 0.02 | 0.95 -> 0.95 | PASS |
+| 6 | Tell me about @does_not_exist.md | `missing_doc` | False | 0 | warm | 0.00 | 0.00s/0tok | 0.00s/0tok | 0.00 | 0.01 | 0.95 -> 0.95 | PASS |
+| 7 | According to my knowledge base, explain Bayes' theorem | `kb_intent` | True | 2 | warm | 0.03 | 23.72s/2173tok | 47.59s/209tok | 4.39 | 74.03 | 0.95 -> 0.99 | PASS |
+| 8 | What does my knowledge base say about cooking pasta? | `kb_intent` | True | 2 | warm | 0.04 | 10.17s/2073tok | 8.46s/40tok | 4.73 | 19.08 | 0.99 -> 0.97 | PASS |
+| 9 | How is the weather? | `realtime_guard` | False | 0 | warm | 0.00 | 0.00s/0tok | 0.00s/0tok | 0.00 | 0.01 | 0.97 -> 0.97 | PASS |
+| 10 | continue | `continue_complete_guard` | False | 0 | warm | 0.00 | 0.00s/0tok | 0.00s/0tok | 0.00 | 0.01 | 0.97 -> 0.97 | PASS |
+| 11 | What does question 8 in my question bank ask? | `kb_intent` | True | 2 | warm | 0.04 | 18.69s/2378tok | 18.67s/86tok | 4.61 | 37.68 | 0.97 -> 0.95 | PASS |
+| 12 | Add the line "Reviewed." to deposition.md | `doc_intent` | True | 2 | warm | 0.04 | 17.31s/2325tok | 9.71s/46tok | 4.74 | 27.38 | 0.95 -> 0.97 | PASS |
+| 13 | Read deposition.md | `verbatim_doc_read` | False | 0 | warm | 0.00 | 0.00s/0tok | 0.00s/0tok | 0.00 | 0.02 | 0.97 -> 0.96 | PASS |
+| 14 | add the line "Verified." to deposition.md then Read deposition.md | `doc_intent` | True | 2 | warm | 0.04 | 20.85s/2410tok | 13.49s/62tok | 4.60 | 34.74 | 0.96 -> 0.97 | FAIL |
 
 ## Answer Previews
 
-- **Turn 1** (`Hello`): It's good to talk to you. How can I assist you today?
-- **Turn 2** (`What is DNS?`): DNS, or Domain Name System, is a database that translates human-readable domain names into IP addresses computers use to
-- **Turn 3** (`Explain it with an example`): When you type "example.com" into a web browser, your computer sends a request to a DNS server, asking it to translate "e
-- **Turn 4** (`What is the capital of Japan?`): Tokyo is the capital of Japan.
-- **Turn 5** (`Tell me about @deposition.md`): The deposition covers the testimony of Angela Smith, P.E.
-- **Turn 6** (`Read deposition.md`): This deposition covers the testimony of Angela Smith, P.E.
-- **Turn 7** (`Tell me about @does_not_exist.md`): Document does_not_exist.md was not found. Available documents: deposition.md, report.pdf, financials.docx, outlook.pdf, 
-- **Turn 8** (`According to my knowledge base, explain Bayes' theorem`): According to the knowledge base, Bayes' theorem is used to determine the probability of an event with uncertain knowledg
-- **Turn 9** (`What does my knowledge base say about cooking pasta?`): The knowledge base does not have any information on cooking pasta.
-- **Turn 10** (`How is the weather?`): I run on your computer without internet access and cannot check real-time or live information (such as current weather, 
+- **Turn 1** (`Hello`): Hello. I'm here to assist you. What can I help you with today?
+- **Turn 2** (`What is DNS?`): DNS stands for Domain Name System. It's a service that translates human-readable domain names into IP addresses computer
+- **Turn 3** (`Explain it with an example`): When you type "www.example.com" into your browser, my computer's DNS service does the following:  1. It breaks down "www
+- **Turn 4** (`Tell me about @deposition.md`): The deposition covers the testimony of Angela Smith, P.E. No further details are provided about the context or contents 
+- **Turn 5** (`Read deposition.md`): This deposition covers the testimony of Angela Smith, P.E.
+- **Turn 6** (`Tell me about @does_not_exist.md`): Document does_not_exist.md was not found. Available documents: deposition.md, report.pdf, financials.docx, outlook.pdf, 
+- **Turn 7** (`According to my knowledge base, explain Bayes' theorem`): Bayes' theorem is used to determine the probability of an event with uncertain knowledge. It can be represented as:  P(A
+- **Turn 8** (`What does my knowledge base say about cooking pasta?`): The loaded documents do not contain information on cooking pasta.
+- **Turn 9** (`How is the weather?`): I run on your computer without internet access and cannot check real-time or live information (such as current weather, 
+- **Turn 10** (`continue`): My last answer was complete. Tell me what you want more detail on.
+- **Turn 11** (`What does question 8 in my question bank ask?`): Your question bank contains a question asking to use Bayes' theorem to calculate the probability that a person who tests
+- **Turn 12** (`Add the line "Reviewed." to deposition.md`): The line "Reviewed." has been added to deposition.md.
+- **Turn 13** (`Read deposition.md`): Reviewed.TReviewed.hReviewed.iReviewed.sReviewed. Reviewed.dReviewed.eReviewed.pReviewed.oReviewed.sReviewed.iReviewed.t
+- **Turn 14** (`add the line "Verified." to deposition.md then Read deposition.md`): This is the revised deposition.
 
 ## `ollama ps`
 
@@ -104,8 +112,13 @@ llama3.1:latest    46e0c10c039e    5.3 GB    100% GPU     4096       llamacpp   
   - `continue` after deterministic reply invented `"...P.E. reviewed."` -> fixed by tracking `_last_reply_truncated` and adding a `0`-gen `is_bare_continue_query` guard after complete/deterministic replies (**verified by tests only**).
   - `What does question 8 in my question bank ask?` returned chunk 0 item 5 instead of chunk 2 item 8 -> fixed by line-start numbered-item extraction (`rag/retriever.py`, `mcp_server.py`) and `not_found` handling (**verified by tests only**).
   - **Not yet verified live**: CLI token streaming and mid-generation Ctrl+C (cannot be observed from pasted terminal output; **verified by tests only**).
+- **Live 14-turn smoke run (`2026-12-13 23:01:39`) findings**:
+  - **Verified live**: `continue` (`0` gens, Turn 10), `What does question 8 in my question bank ask?` (returned diabetes test question, Turn 11), `Hello`, `DNS`, follow-up, `@deposition.md`, `Read deposition.md` (`0` gens), `@does_not_exist.md` (`0` gens), `Bayes' theorem`, `cooking pasta` abstention, and `How is the weather?` (`0` gens).
+  - **Empty-`old_str` bug (Turn 12 & 13)**: `edit_document` accepted `old_str=""`, corrupting `deposition.md` via `str.replace("", "Reviewed.")` (`"Reviewed.TReviewed.h..."`) while Turn 13 still passed its weak substring check. Fixed via `old_str` validation (`core/tools.py`, `mcp_server.py`), deterministic edit-result reporting (`core/chat.py`), `0`-gen `safe_doc_append`, and strengthened smoke checks (**verified by tests only**).
+  - **Compound turn failure (Turn 14)**: `add the line "Verified." to deposition.md then Read deposition.md` reached the model (`doc_intent`) but replied `"This is the revised deposition."` without `"Verified."` (`FAIL`); deterministic edit-result reporting now prevents false edit claims (**verified by tests only**).
+  - **Bayes truncation (Turn 7)**: Second generation hit the `180`-token `num_predict` cap; `eval_count >= num_predict` now triggers the truncation note in multi-iteration turns too (**verified by tests only**).
 
 ## 8. Failure Analysis & Limitations
 - **Generalization gap**: `post_tuning` (`n=12` in-scope) scores `91.7%` strict vs `97.1%` baseline (`100.0%` when `near_dup_accepted` allows both 2022/2023 Software Testing papers). On `q26`, `Kukku's Gift.pdf` chunks 6, 1, 0 rank top-3 because they match `['2024', '31922', 'design', 'engineering', 'interface', 'paper', 'software', 'user']` and `['31922', 'asked', 'engineering', 'exam', 'paper', 'software', 'srs']`.
 - **Out-of-scope FPs (`33.3%` baseline / `21.4%` combined)**: Lexical BM25 still matches `q36` (`"2026"`+`"final"`) and `q38` (`"production"`+`"database"`); mitigated at answer stage by strict grounding and one-sentence abstention.
-- **8B model & hardware limits**: `llama3.1` 8B ignores some prompt-only instructions (handled deterministically in code where needed); runs at ~`5.08–6.02 tok/s` warm (`2026-12-13 22:30:57` smoke run) with ~`1.05–1.55 GB` RAM headroom on `16 GB` shared memory.
+- **8B model & hardware limits**: `llama3.1` 8B ignores some prompt-only instructions (handled deterministically in code where needed); runs at ~`4.39–5.08 tok/s` (`2026-12-13 23:01:39` 14-turn run) with ~`1 GB` RAM headroom on `16 GB` shared memory (available RAM fell from `10.01 GB` to `0.95 GB` after model load).

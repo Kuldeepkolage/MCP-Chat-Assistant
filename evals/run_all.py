@@ -210,8 +210,9 @@ def generate_eval_report(
         ts = _extract_smoke_timestamp(smoke_text)
         print(f"Using complete live smoke results (timestamp: {ts})")
         latency_section = (
-            f"Smoke run timestamp: `{ts}`. Measured on `llama3.1` (`num_predict=180`, warm `load=0.01–0.08s`, `4.34–5.94 tok/s`, "
-            "`1.18–1.46 GB` available RAM). Note: prompts and RAM conditions differ from the earlier audit, "
+            f"Smoke run timestamp: `{ts}`. Measured on `llama3.1` (`num_predict=180`, `14/14` turns in `2026-12-13 23:01:39`: "
+            "cold `load=9.27s`, warm `load=0.02–0.04s`, `4.39–5.08 tok/s`, available RAM fell from `10.01 GB` to `0.95 GB` "
+            "after model load, leaving ~`1 GB` RAM headroom). Note: prompts and RAM conditions differ from the earlier audit, "
             "so before/after comparisons are **directional**, not a strict like-for-like benchmark.\n\n"
             + smoke_text
         )
@@ -259,7 +260,7 @@ def generate_eval_report(
     lines.extend(
         [
             "",
-            "- **Metric note**: `paraphrase = 1.000` measures Hit@1/3/5 on the `3` `post_tuning` paraphrased in-scope questions (`q47`–`q49`). `near_duplicate = 0.667` (`2/3`) reflects `q50` (May 2023 Software Testing paper) missing top-3 because `Kukku's Gift.pdf` chunks 6 and 5 matched `['paper', 'q1e', 'software', 'testing']` and `['q1e', 'software', 'testing', 'tracking']` (not `'2023'`).",
+            "- **Metric note**: `paraphrase = 1.000` measures Hit@1/3/5 on the `3` `post_tuning` paraphrased in-scope questions (`q47`–`q49`). `numbered_item = 1.000` (`6/6`) is a small set authored by the same agent as the fix and `added_after_tuning`. `near_duplicate = 0.667` (`2/3`) reflects `q50` (May 2023 Software Testing paper) missing top-3 because `Kukku's Gift.pdf` chunks 6 and 5 matched `['paper', 'q1e', 'software', 'testing']` and `['q1e', 'software', 'testing', 'tracking']` (not `'2023'`).",
             "",
             "## 4. Routing Suite & Confusion Matrices",
             "| Set | Total | Accuracy | TP (KB->KB) | TN (Direct->Direct) | FP (Direct->KB) | FN (KB->Direct) |",
@@ -305,11 +306,16 @@ def generate_eval_report(
             "  - `continue` after deterministic reply invented `\"...P.E. reviewed.\"` -> fixed by tracking `_last_reply_truncated` and adding a `0`-gen `is_bare_continue_query` guard after complete/deterministic replies (**verified by tests only**).",
             "  - `What does question 8 in my question bank ask?` returned chunk 0 item 5 instead of chunk 2 item 8 -> fixed by line-start numbered-item extraction (`rag/retriever.py`, `mcp_server.py`) and `not_found` handling (**verified by tests only**).",
             "  - **Not yet verified live**: CLI token streaming and mid-generation Ctrl+C (cannot be observed from pasted terminal output; **verified by tests only**).",
+            "- **Live 14-turn smoke run (`2026-12-13 23:01:39`) findings**:",
+            "  - **Verified live**: `continue` (`0` gens, Turn 10), `What does question 8 in my question bank ask?` (returned diabetes test question, Turn 11), `Hello`, `DNS`, follow-up, `@deposition.md`, `Read deposition.md` (`0` gens), `@does_not_exist.md` (`0` gens), `Bayes' theorem`, `cooking pasta` abstention, and `How is the weather?` (`0` gens).",
+            "  - **Empty-`old_str` bug (Turn 12 & 13)**: `edit_document` accepted `old_str=\"\"`, corrupting `deposition.md` via `str.replace(\"\", \"Reviewed.\")` (`\"Reviewed.TReviewed.h...\"`) while Turn 13 still passed its weak substring check. Fixed via `old_str` validation (`core/tools.py`, `mcp_server.py`), deterministic edit-result reporting (`core/chat.py`), `0`-gen `safe_doc_append`, and strengthened smoke checks (**verified by tests only**).",
+            "  - **Compound turn failure (Turn 14)**: `add the line \"Verified.\" to deposition.md then Read deposition.md` reached the model (`doc_intent`) but replied `\"This is the revised deposition.\"` without `\"Verified.\"` (`FAIL`); deterministic edit-result reporting now prevents false edit claims (**verified by tests only**).",
+            "  - **Bayes truncation (Turn 7)**: Second generation hit the `180`-token `num_predict` cap; `eval_count >= num_predict` now triggers the truncation note in multi-iteration turns too (**verified by tests only**).",
             "",
             "## 8. Failure Analysis & Limitations",
             f"- **Generalization gap**: `post_tuning` (`n={ret_post['in_scope_questions']}` in-scope) scores `{ret_post['hit_rates'][1]*100:.1f}%` strict vs `{ret_base['hit_rates'][1]*100:.1f}%` baseline (`{ret_post_nd['hit_rates'][1]*100:.1f}%` when `near_dup_accepted` allows both 2022/2023 Software Testing papers). On `q26`, `Kukku's Gift.pdf` chunks 6, 1, 0 rank top-3 because they match `['2024', '31922', 'design', 'engineering', 'interface', 'paper', 'software', 'user']` and `['31922', 'asked', 'engineering', 'exam', 'paper', 'software', 'srs']`.",
             f"- **Out-of-scope FPs (`{ret_base['out_of_scope_false_positive_rate']*100:.1f}%` baseline / `{ret_all['out_of_scope_false_positive_rate']*100:.1f}%` combined)**: Lexical BM25 still matches `q36` (`\"2026\"`+`\"final\"`) and `q38` (`\"production\"`+`\"database\"`); mitigated at answer stage by strict grounding and one-sentence abstention.",
-            "- **8B model & hardware limits**: `llama3.1` 8B ignores some prompt-only instructions (handled deterministically in code where needed); runs at ~`5.08–6.02 tok/s` warm (`2026-12-13 22:30:57` smoke run) with ~`1.05–1.55 GB` RAM headroom on `16 GB` shared memory.",
+            "- **8B model & hardware limits**: `llama3.1` 8B ignores some prompt-only instructions (handled deterministically in code where needed); runs at ~`4.39–5.08 tok/s` (`2026-12-13 23:01:39` 14-turn run) with ~`1 GB` RAM headroom on `16 GB` shared memory (available RAM fell from `10.01 GB` to `0.95 GB` after model load).",
             "",
         ]
     )

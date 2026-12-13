@@ -39,26 +39,25 @@ flowchart TD
 
 ## What It Can and Cannot Do
 
-### Verified Live (`docs/live_smoke_results.md` `2026-12-13 22:30:57` & Manual Sessions with `llama3.1`)
+### Verified Live (`docs/live_smoke_results.md` `2026-12-13 23:01:39` & `22:30:57`, plus Manual Sessions)
 - Greetings, general-knowledge questions (DNS, capital of Japan, Markov Decision Process from model knowledge by design), and in-session follow-ups (`"Explain it with an example"`).
 - `@filename` document context injection (`@deposition.md`), `/summarize` without id, and fresh-session isolation (no cross-session history).
-- Deterministic `0`-gen verbatim `Read deposition.md`, `0`-gen `@does_not_exist.md` missing-doc reply, and `0`-gen real-time weather refusal (`2026-12-13 22:30:57` smoke run).
-- Knowledge-base RAG (`Bayes' theorem` grounded, `cooking pasta` abstention) and warm `llama3.1` inference on Intel Iris Xe Vulkan (`5.08–6.02 tok/s`, `1.05–1.55 GB` avail RAM, `100% GPU`).
+- Deterministic `0`-gen verbatim `Read deposition.md`, `0`-gen `@does_not_exist.md` missing-doc reply, `0`-gen real-time weather refusal, and `0`-gen bare `continue` guard after complete replies (`23:01:39` Turn 10).
+- Numbered-item lookup (`"What does question 8 in my question bank ask?"` -> diabetes test question, `23:01:39` Turn 11), knowledge-base RAG (`Bayes' theorem` grounded, `cooking pasta` abstention), and `llama3.1` inference on Intel Iris Xe Vulkan (`4.39–5.08 tok/s` in `23:01:39`, `100% GPU`, `33/33` layers offloaded, available RAM `10.01 GB -> 0.95 GB` after load).
 
 ### Verified by Tests Only (Offline / Fake-Model Suite, Needs Live Re-Run)
-- Tool scoping per route (`kb_intent` -> `search_knowledge_base` only; `doc_intent` -> `read_doc_contents` + `edit_document` only).
-- Compound edit+read routing (`add the line "Reviewed" to deposition.md then Read deposition.md` routes to model with `edit_document` attached).
-- Deterministic `0`-gen bare `continue` guard after complete/deterministic replies (`_last_reply_truncated` tracking).
+- `edit_document` safety (`old_str` empty/whitespace/missing/ambiguous rejected without modifying document) and deterministic `Edit failed:` / `Confirmed edit` reporting.
+- Deterministic `0`-gen pure-append path (`Add the line "Reviewed." to deposition.md`).
+- Tool scoping per route (`kb_intent` -> `search_knowledge_base` only; `doc_intent` -> `read_doc_contents` + `edit_document` only) and compound edit+read routing.
 - Deterministic `0`-gen memory-honesty guard (`"store this in your memory"` / `"what did I tell you last time"`).
-- Numbered-item lookup & line-start extraction (`question 8` -> diabetes test; `question 99` -> `"I could not locate item 99..."`).
-- Deterministic practice-questions note, merged per-file `Sources:` omitted from history, `14/14` dry-run smoke script, and **CLI token streaming + mid-generation Ctrl+C** (not yet verified live).
+- Multi-iteration `eval_count >= num_predict` truncation note, deterministic practice-questions note, merged per-file `Sources:` omitted from history, `14/14` dry-run smoke script with corrupt-edit checks, and **CLI token streaming + mid-generation Ctrl+C** (not yet verified live).
 
 ### Limitations
 - **8B model instruction following**: `llama3.1` 8B can ignore prompt-only instructions and should not be trusted for unverified arithmetic.
 - **Keyword routing**: General questions use model knowledge unless you say `"my knowledge base"`, `"question bank"`, or name a document.
 - **Lexical BM25 matching**: Matches words, not meaning; `21.4%` (`3/14`) out-of-scope combined queries still return lexical hits.
 - **Text PDFs only**: Scanned image PDFs (`< 20` extractable chars) are skipped.
-- **Hardware & RAM floor**: ~`5.08–6.02 tok/s` warm on Intel Iris Xe Vulkan (`2.88 tok/s` cold baseline); loading `llama3.1` (`5.3 GB`) leaves ~`1 GB` RAM headroom on `16 GB` shared memory.
+- **Hardware & RAM floor**: ~`4.39–5.08 tok/s` warm on Intel Iris Xe Vulkan (`2.88 tok/s` cold baseline); loading `llama3.1` (`5.3 GB`) drops available RAM from `10.01 GB` to `0.95 GB` (~`1 GB` RAM headroom on `16 GB` shared memory).
 - **No persistent memory**: Only sees the current session's conversation.
 - **Command line only**: Interactive terminal UI (`prompt_toolkit`), no web GUI.
 
@@ -69,12 +68,12 @@ flowchart TD
 ### BM25 Retrieval (`evals.retrieval_eval`)
 - **Tracked corpus (`10` PDFs, `131` chunks, `chunk_size=600`, `overlap=100`)**:
   - **Baseline (`40q`, 34 in / 6 out)**: `Hit@1=97.1%`, `Hit@3=97.1%`, `Hit@5=100.0%`, `MRR@5=0.9765`, `Out-of-Scope FP=33.3%`.
-  - **Post-tuning (`20q`, 12 in / 8 out)**: `Hit@1/3=91.7%` strict (`100.0%` `near_dup_accepted`), `Hit@5=100.0%`, `MRR@5=0.9333` (`1.0000`), `Out-of-Scope FP=12.5%` (including `6/6` `numbered_item` at `Hit@1/3/5=100.0%`).
+  - **Post-tuning (`20q`, 12 in / 8 out)**: `Hit@1/3=91.7%` strict (`100.0%` `near_dup_accepted`), `Hit@5=100.0%`, `MRR@5=0.9333` (`1.0000`), `Out-of-Scope FP=12.5%` (including `numbered_item` `6/6` = `100.0%`, small set, same author as the fix, `added_after_tuning`).
   - **Combined (`60q`, 46 in / 14 out)**: `Hit@1/3=95.7%` strict (`97.8%` `near_dup_accepted`), `Hit@5=100.0%`, `MRR@5=0.9652` (`0.9826`), `Out-of-Scope FP=21.4%`.
 - **Full local corpus (`262` chunks, `--local` flag, local-only / not reproducible)**:
   - Baseline `40q`: `Hit@1=82.4%`, `Hit@3=88.2%`, `MRR@5=0.8480`, `Out-of-Scope FP=33.3%`. *(Local `- Copy.pdf` files sort before canonical tracked names and win deduplication in `rag/loader.py`.)*
 - CI enforces a regression gate of **`Hit Rate@3 >= 0.90`** on the tracked corpus in `tests/test_retrieval_eval.py`.
-- **Offline fast suite (`pytest -v`)**: **`117 passed, 1 skipped`** (`test_live_answer_eval_with_ollama` skipped without `--run-live`).
+- **Offline fast suite (`pytest -v`)**: **`125 passed, 1 skipped`** (`test_live_answer_eval_with_ollama` skipped without `--run-live`).
 
 ### Hardware & Direct Ollama Baseline (Dell Inspiron 15 3530, i7-1355U, 16 GB RAM, Intel Iris Xe Vulkan)
 - `llama3.1:latest` (`5.3 GB`, context `4096`, `100% GPU`, `33/33` layers offloaded via `ggml-vulkan.dll`):
