@@ -1,3 +1,4 @@
+import argparse
 import json
 import subprocess
 from collections import defaultdict
@@ -181,18 +182,42 @@ def build_bm25_retriever(
     return BM25Retriever(chunks)
 
 
-def main() -> None:
+def main(argv: Optional[list[str]] = None) -> None:
+    parser = argparse.ArgumentParser(description="Run BM25 retrieval evaluation.")
+    parser.add_argument(
+        "--local",
+        action="store_true",
+        help="Evaluate on all local docs in data/docs (local only, not reproducible).",
+    )
+    args = parser.parse_args(argv)
+
     dataset = load_golden_dataset()
     baseline_rows = [r for r in dataset if r.get("split") != "post_tuning"]
     post_rows = [r for r in dataset if r.get("split") == "post_tuning"]
 
-    retriever = build_bm25_retriever(use_tracked_only=False)
-    print(format_report_table(evaluate_retrieval(retriever, dataset), label=f"BM25 Local All ({len(retriever.chunks)} chunks)"))
+    use_tracked_only = not args.local
+    retriever = build_bm25_retriever(use_tracked_only=use_tracked_only)
+    scope_label = (
+        f"BM25 Approved Tracked ({len(retriever.chunks)} chunks)"
+        if use_tracked_only
+        else f"BM25 Local Only - Not Reproducible ({len(retriever.chunks)} chunks)"
+    )
+
+    report_all = evaluate_retrieval(retriever, dataset)
+    if args.local:
+        allowed = get_tracked_doc_filenames() or set()
+        for m in report_all.get("misses_beyond_top3", []):
+            m["top_sources"] = [s if s in allowed else "[local-only-doc]" for s in m["top_sources"]]
+        for d in report_all.get("out_of_scope_details", []):
+            if d["top_source"] not in allowed:
+                d["top_source"] = "[local-only-doc]"
+
+    print(format_report_table(report_all, label=scope_label))
     if post_rows:
         print()
-        print(format_report_table(evaluate_retrieval(retriever, baseline_rows), label="BM25 Local (baseline 40q)"))
+        print(format_report_table(evaluate_retrieval(retriever, baseline_rows), label=f"{scope_label} [baseline 40q]"))
         print()
-        print(format_report_table(evaluate_retrieval(retriever, post_rows), label=f"BM25 Local (post_tuning {len(post_rows)}q)"))
+        print(format_report_table(evaluate_retrieval(retriever, post_rows), label=f"{scope_label} [post_tuning {len(post_rows)}q]"))
 
 
 if __name__ == "__main__":

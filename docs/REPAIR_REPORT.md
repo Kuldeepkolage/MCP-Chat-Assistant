@@ -176,8 +176,8 @@ All items in `PRESERVE` were verified by the passing test suite (`69 passed, 1 s
 
 ### Task 5 Retrieval Review (262-Chunk Local Corpus)
 - **2 Remaining False Positives (out of 6 baseline `out_of_scope` queries)**:
-  1. `q36` (`"Who won the 2026 FIFA World Cup final and what was the score?"`) -> `KULDEEP_MASTER_CONTEXT.md` (`10.5077`), `Videowaves_Campus_Brief_Engineering.pdf` (`7.5994`, `6.9516`): matched `"2026"` + `"final"` (`2/7 = 0.29 >= 0.25` coverage).
-  2. `q38` (`"What database engine and port number does the MxAstro production server use?"`) -> `Kuldeep_Resume(FDE).pdf` (`7.5971`, `7.1293`): matched `"production"` + `"database"` (`2/8 = 0.25 >= 0.25` coverage).
+  1. `q36` (`"Who won the 2026 FIFA World Cup final and what was the score?"`) -> `[local-only-doc]` (`10.5077`), `Videowaves_Campus_Brief_Engineering.pdf` (`7.5994`, `6.9516`): matched `"2026"` + `"final"` (`2/7 = 0.29 >= 0.25` coverage).
+  2. `q38` (`"What database engine and port number does the MxAstro production server use?"`) -> `[local-only-doc]` (`7.5971`, `7.1293`): matched `"production"` + `"database"` (`2/8 = 0.25 >= 0.25` coverage).
 - **Post-tuning split (`12` new queries: `6` out-of-scope, `3` paraphrase, `3` near-duplicate)**:
   - `Hit@1 = 83.3%`, `Hit@3 = 83.3%`, `MRR@5 = 0.8333`, `Out-of-Scope FP Rate = 33.3%` (`paraphrase = 100.0%`, `near_duplicate = 66.7%`).
 - **Combined 52-query local eval**: `Hit@1 = 82.5%`, `Hit@3 = 87.5%`, `MRR@5 = 0.8458`, `Out-of-Scope FP Rate = 33.3%`.
