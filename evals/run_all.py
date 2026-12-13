@@ -5,8 +5,10 @@ Usage:
 """
 
 import argparse
+import re
+import subprocess
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 from core.router import route_query
 from evals.retrieval_eval import (
@@ -147,7 +149,47 @@ def evaluate_router_set(kb_yes: list[str], kb_no: list[str]) -> dict[str, Any]:
     }
 
 
-def generate_eval_report(output_path: Path = DEFAULT_REPORT_PATH) -> str:
+def _is_complete_smoke_text(text: str) -> bool:
+    """Return True only if smoke text has all turns completed and no RAM Guard abort."""
+    if not text or "RAM Guard" in text:
+        return False
+    m = re.search(r"Turns completed:\s*`(\d+)/(\d+)`", text)
+    if not m:
+        return False
+    completed, total = int(m.group(1)), int(m.group(2))
+    return total > 0 and completed == total
+
+
+def _extract_smoke_timestamp(text: str) -> str:
+    m = re.search(r"-\s*Timestamp:\s*`([^`]+)`", text)
+    return m.group(1) if m else "not recorded"
+
+
+def _extract_existing_latency_section(report_path: Path) -> str:
+    """Extract existing Section 6 latency body from report_path (or git HEAD for DEFAULT_REPORT_PATH)."""
+    raw = ""
+    if report_path.exists():
+        raw = report_path.read_text(encoding="utf-8")
+    elif report_path.resolve() == DEFAULT_REPORT_PATH.resolve():
+        try:
+            raw = subprocess.check_output(
+                ["git", "show", "HEAD:docs/EVAL_REPORT.md"],
+                cwd=str(REPO_ROOT),
+                text=True,
+                stderr=subprocess.DEVNULL,
+            )
+        except Exception:
+            raw = ""
+    if not raw:
+        return ""
+    m = re.search(r"^## 6\. Latency \(Live Smoke\)\s*\n(.*?)(?=^## 7\.)", raw, re.MULTILINE | re.DOTALL)
+    return m.group(1).strip() if m else ""
+
+
+def generate_eval_report(
+    output_path: Path = DEFAULT_REPORT_PATH,
+    smoke_path: Optional[Path] = None,
+) -> str:
     dataset = load_golden_dataset()
     baseline_rows = [r for r in dataset if r.get("split") != "post_tuning"]
     post_rows = [r for r in dataset if r.get("split") == "post_tuning"]
@@ -162,20 +204,27 @@ def generate_eval_report(output_path: Path = DEFAULT_REPORT_PATH) -> str:
     router_tuned = evaluate_router_set(TUNED_KB_YES, TUNED_KB_NO)
     router_heldout = evaluate_router_set(HELDOUT_KB_YES, HELDOUT_KB_NO)
 
-    smoke_path = REPO_ROOT / "docs" / "live_smoke_results.md"
-    smoke_text = smoke_path.read_text(encoding="utf-8").strip() if smoke_path.exists() else ""
-    if smoke_text:
+    resolved_smoke_path = smoke_path or (REPO_ROOT / "docs" / "live_smoke_results.md")
+    smoke_text = resolved_smoke_path.read_text(encoding="utf-8").strip() if resolved_smoke_path.exists() else ""
+    if _is_complete_smoke_text(smoke_text):
+        ts = _extract_smoke_timestamp(smoke_text)
+        print(f"Using complete live smoke results (timestamp: {ts})")
         latency_section = (
-            "Measured on `llama3.1` (`num_predict=180`, warm `load=0.01–0.08s`, `4.34–5.94 tok/s`, "
+            f"Smoke run timestamp: `{ts}`. Measured on `llama3.1` (`num_predict=180`, warm `load=0.01–0.08s`, `4.34–5.94 tok/s`, "
             "`1.18–1.46 GB` available RAM). Note: prompts and RAM conditions differ from the earlier audit, "
             "so before/after comparisons are **directional**, not a strict like-for-like benchmark.\n\n"
             + smoke_text
         )
     else:
-        latency_section = (
-            "Not measured yet; run `.\\scripts\\run_live_smoke.ps1` then re-run "
-            "`python -m evals.run_all`."
-        )
+        existing_latency = _extract_existing_latency_section(output_path)
+        if _is_complete_smoke_text(existing_latency):
+            print("Preserving existing complete latency section from EVAL_REPORT.md (current smoke file is missing or partial).")
+            latency_section = existing_latency
+        else:
+            latency_section = (
+                "Not measured yet; run `.\\scripts\\run_live_smoke.ps1` then re-run "
+                "`python -m evals.run_all`."
+            )
 
     lines = [
         "# Evaluation Report (`MCP-Chat-Assistant`)",
