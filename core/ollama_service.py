@@ -298,6 +298,9 @@ class OllamaService:
         ev_ns = getattr(response, "eval_duration", None) or (
             response.get("eval_duration") if isinstance(response, dict) else 0
         ) or 0
+        done_reason = getattr(response, "done_reason", None) or (
+            response.get("done_reason") if isinstance(response, dict) else None
+        )
 
         load_s = load_ns / 1e9
         pe_s = pe_ns / 1e9
@@ -311,6 +314,7 @@ class OllamaService:
             "eval_count": int(ev_count),
             "eval_s": ev_s,
             "tokens_per_sec": tps,
+            "done_reason": done_reason,
         }
 
         if debug:

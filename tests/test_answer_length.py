@@ -2,7 +2,7 @@ from unittest.mock import patch
 
 from ollama._types import ChatResponse, Message
 
-from core.chat import Chat, CONCISE_SUFFIX
+from core.chat import Chat, CONCISE_SUFFIX, TRUNCATION_NOTE
 from core.ollama_service import OllamaService
 from main import parse_args
 
@@ -40,3 +40,31 @@ async def test_concise_disabled_via_env_or_flag_removes_num_predict(monkeypatch)
 
     ns = parse_args(["--no-concise"])
     assert ns.no_concise is True
+
+
+async def test_truncation_done_reason_length_appends_note_and_continue_works():
+    observed_calls = []
+
+    def fake_ollama(**kwargs):
+        observed_calls.append(list(kwargs["messages"]))
+        if len(observed_calls) == 1:
+            return ChatResponse(
+                model="llama3.1",
+                message=Message(role="assistant", content="TCP uses a three-way handshake"),
+                done_reason="length",
+            )
+        return ChatResponse(
+            model="llama3.1",
+            message=Message(role="assistant", content="SYN, SYN-ACK, ACK."),
+            done_reason="stop",
+        )
+
+    chat = Chat(llm_service=OllamaService("llama3.1"), clients={})
+    with patch("core.ollama_service.ollama.chat", side_effect=fake_ollama):
+        ans1 = await chat.run("Explain TCP")
+        assert TRUNCATION_NOTE in ans1
+        ans2 = await chat.run("continue")
+        assert "SYN-ACK" in ans2
+
+    # Turn 2 sees Turn 1's partial answer in history
+    assert any("three-way handshake" in m.get("content", "") for m in observed_calls[1])

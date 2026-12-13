@@ -34,6 +34,7 @@ TOOL_SYSTEM_PROMPT = f"{DEFAULT_SYSTEM_PROMPT}\n\n{TOOL_SYSTEM_SUFFIX}"
 CONCISE_SUFFIX = (
     "Keep your final answer concise (around 150 words or fewer) and always finish sentences cleanly."
 )
+TRUNCATION_NOTE = "[Note: answer cut at the length limit; ask me to continue.]"
 
 
 class Chat:
@@ -286,6 +287,8 @@ class Chat:
                     continue
 
                 final_text_response = self.llm_service.text_from_message(response)
+                if call_m.get("done_reason") == "length" and final_text_response:
+                    final_text_response = f"{final_text_response.rstrip()}\n\n{TRUNCATION_NOTE}"
                 break
             else:
                 final_text_response = (
