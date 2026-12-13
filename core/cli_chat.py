@@ -1,4 +1,5 @@
-from typing import List, Tuple
+import os
+from typing import List, Optional, Tuple
 from mcp.types import Prompt, PromptMessage, TextContent
 
 from core.chat import Chat
@@ -12,12 +13,38 @@ class CliChat(Chat):
         doc_client: MCPClient,
         clients: dict[str, MCPClient],
         llm_service: OllamaService,
+        concise_answers: Optional[bool] = None,
+        num_predict: Optional[int] = None,
     ):
-        super().__init__(clients=clients, llm_service=llm_service)
+        super().__init__(
+            clients=clients,
+            llm_service=llm_service,
+            concise_answers=concise_answers,
+            num_predict=num_predict,
+        )
 
         self.doc_client: MCPClient = doc_client
         self._last_injected_docs: set[str] = set()
         self._last_was_command: bool = False
+
+
+def build_cli_chat(
+    doc_client: MCPClient,
+    clients: dict[str, MCPClient],
+    llm_service: Optional[OllamaService] = None,
+    model: Optional[str] = None,
+    concise_answers: Optional[bool] = None,
+    num_predict: Optional[int] = None,
+) -> CliChat:
+    """Shared factory for main.py and scripts/live_smoke.py so wiring cannot drift."""
+    service = llm_service or OllamaService(model=model or os.getenv("OLLAMA_MODEL", "llama3.1"))
+    return CliChat(
+        doc_client=doc_client,
+        clients=clients,
+        llm_service=service,
+        concise_answers=concise_answers,
+        num_predict=num_predict,
+    )
 
     async def list_prompts(self) -> list[Prompt]:
         return await self.doc_client.list_prompts()

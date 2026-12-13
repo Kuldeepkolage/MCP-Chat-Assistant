@@ -10,13 +10,15 @@ import ctypes
 import os
 import subprocess
 import sys
+from contextlib import nullcontext
 from pathlib import Path
+from unittest.mock import patch
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from core.cli_chat import CliChat
+from core.cli_chat import build_cli_chat
 from core.ollama_service import OllamaService
 from mcp_client import MCPClient
 
@@ -60,10 +62,81 @@ def get_ram_gb() -> tuple[float, float, float]:
     return round(total, 2), round(total - avail, 2), round(avail, 2)
 
 
+def _make_dry_run_ollama():
+    from ollama._types import ChatResponse, Message
+
+    def fake_ollama(**kwargs):
+        msgs = kwargs.get("messages") or []
+        last = msgs[-1]
+        role = last.get("role")
+        content = last.get("content", "")
+        if role == "tool":
+            return ChatResponse(
+                model="llama3.1",
+                message=Message(role="assistant", content=f"Dry-run grounded reply from tool: {content[:80]}"),
+                prompt_eval_count=20,
+                prompt_eval_duration=10_000_000,
+                eval_count=12,
+                eval_duration=20_000_000,
+            )
+        if "Read deposition.md" in content:
+            return ChatResponse(
+                model="llama3.1",
+                message=Message(
+                    role="assistant",
+                    content="",
+                    tool_calls=[
+                        Message.ToolCall(
+                            function=Message.ToolCall.Function(
+                                name="read_doc_contents",
+                                arguments={"doc_id": "deposition.md"},
+                            )
+                        )
+                    ],
+                ),
+                prompt_eval_count=25,
+                prompt_eval_duration=10_000_000,
+                eval_count=10,
+                eval_duration=20_000_000,
+            )
+        if "knowledge base" in content.lower():
+            q = "Bayes theorem" if "bayes" in content.lower() else "cooking pasta"
+            return ChatResponse(
+                model="llama3.1",
+                message=Message(
+                    role="assistant",
+                    content="",
+                    tool_calls=[
+                        Message.ToolCall(
+                            function=Message.ToolCall.Function(
+                                name="search_knowledge_base",
+                                arguments={"query": q, "top_k": 3},
+                            )
+                        )
+                    ],
+                ),
+                prompt_eval_count=25,
+                prompt_eval_duration=10_000_000,
+                eval_count=10,
+                eval_duration=20_000_000,
+            )
+        return ChatResponse(
+            model="llama3.1",
+            message=Message(role="assistant", content=f"Dry-run direct reply to: {content[:50]}"),
+            prompt_eval_count=15,
+            prompt_eval_duration=10_000_000,
+            eval_count=10,
+            eval_duration=20_000_000,
+        )
+
+    return fake_ollama
+
+
 async def run_live_smoke(
     output_path: Path,
     min_avail_gb: float = 1.0,
     num_predict: int = 180,
+    dry_run: bool = False,
 ) -> None:
     os.environ["DEBUG_LLM"] = "1"
     model = os.getenv("OLLAMA_MODEL", "llama3.1")
@@ -73,56 +146,66 @@ async def run_live_smoke(
     rows: list[dict] = []
     aborted_reason: str | None = None
 
-    async with MCPClient(command=sys.executable, args=[server_script]) as client:
-        chat = CliChat(
-            doc_client=client,
-            clients={"doc_client": client},
-            llm_service=llm,
-            num_predict=num_predict,
-        )
+    patch_ctx = (
+        patch("core.ollama_service.ollama.chat", side_effect=_make_dry_run_ollama())
+        if dry_run
+        else nullcontext()
+    )
 
-        for idx, query in enumerate(SMOKE_SEQUENCE, start=1):
-            _, _, avail_before = get_ram_gb()
-            if avail_before < min_avail_gb:
-                aborted_reason = (
-                    f"Aborted before turn {idx} ({query!r}): "
-                    f"available RAM {avail_before:.2f} GB < {min_avail_gb:.2f} GB."
-                )
-                print(f"[RAM GUARD] {aborted_reason}")
-                break
-
-            answer = await chat.run(query)
-            _, _, avail_after = get_ram_gb()
-            m = dict(chat.last_turn_metrics)
-            ev_s = m.get("eval_s", 0.0)
-            ev_tok = m.get("eval_tokens", 0)
-            tps = (ev_tok / ev_s) if ev_s > 0 else 0.0
-
-            rows.append(
-                {
-                    "turn": idx,
-                    "query": query,
-                    "route": m.get("route_reason", ""),
-                    "attach_tools": m.get("attach_tools", False),
-                    "generations": m.get("generations", 0),
-                    "tool_calls": m.get("tool_calls_count", 0),
-                    "load_s": m.get("load_s", 0.0),
-                    "pe_s": m.get("prompt_eval_s", 0.0),
-                    "pe_tok": m.get("prompt_eval_tokens", 0),
-                    "ev_s": ev_s,
-                    "ev_tok": ev_tok,
-                    "tps": round(tps, 2),
-                    "total_s": m.get("total_s", 0.0),
-                    "ram_before_gb": avail_before,
-                    "ram_after_gb": avail_after,
-                    "answer_preview": answer[:120].replace("\n", " "),
-                }
+    with patch_ctx:
+        async with MCPClient(command=sys.executable, args=[server_script]) as client:
+            chat = build_cli_chat(
+                doc_client=client,
+                clients={"doc_client": client},
+                llm_service=llm,
+                num_predict=num_predict,
             )
 
-    try:
-        ps_out = subprocess.check_output(["ollama", "ps"], text=True, stderr=subprocess.STDOUT).strip()
-    except Exception as exc:
-        ps_out = f"Failed to run 'ollama ps': {exc}"
+            for idx, query in enumerate(SMOKE_SEQUENCE, start=1):
+                _, _, avail_before = get_ram_gb()
+                if not dry_run and avail_before < min_avail_gb:
+                    aborted_reason = (
+                        f"Aborted before turn {idx} ({query!r}): "
+                        f"available RAM {avail_before:.2f} GB < {min_avail_gb:.2f} GB."
+                    )
+                    print(f"[RAM GUARD] {aborted_reason}")
+                    break
+
+                answer = await chat.run(query)
+                _, _, avail_after = get_ram_gb()
+                m = dict(chat.last_turn_metrics)
+                ev_s = m.get("eval_s", 0.0)
+                ev_tok = m.get("eval_tokens", 0)
+                tps = (ev_tok / ev_s) if ev_s > 0 else 0.0
+
+                rows.append(
+                    {
+                        "turn": idx,
+                        "query": query,
+                        "route": m.get("route_reason", ""),
+                        "attach_tools": m.get("attach_tools", False),
+                        "generations": m.get("generations", 0),
+                        "tool_calls": m.get("tool_calls_count", 0),
+                        "load_s": m.get("load_s", 0.0),
+                        "pe_s": m.get("prompt_eval_s", 0.0),
+                        "pe_tok": m.get("prompt_eval_tokens", 0),
+                        "ev_s": ev_s,
+                        "ev_tok": ev_tok,
+                        "tps": round(tps, 2),
+                        "total_s": m.get("total_s", 0.0),
+                        "ram_before_gb": avail_before,
+                        "ram_after_gb": avail_after,
+                        "answer_preview": answer[:120].replace("\n", " "),
+                    }
+                )
+
+    if dry_run:
+        ps_out = "(dry-run mode: ollama ps skipped)"
+    else:
+        try:
+            ps_out = subprocess.check_output(["ollama", "ps"], text=True, stderr=subprocess.STDOUT).strip()
+        except Exception as exc:
+            ps_out = f"Failed to run 'ollama ps': {exc}"
 
     lines = [
         "# Live Smoke Test Results",
@@ -192,12 +275,18 @@ def main() -> None:
         default=180,
         help="Max tokens to generate per turn.",
     )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Run the 10-turn sequence using a fake Ollama service (offline, no real model).",
+    )
     args = parser.parse_args()
     asyncio.run(
         run_live_smoke(
             output_path=Path(args.output),
             min_avail_gb=args.min_avail_gb,
             num_predict=args.num_predict,
+            dry_run=args.dry_run,
         )
     )
 

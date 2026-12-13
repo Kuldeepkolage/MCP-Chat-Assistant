@@ -6,7 +6,7 @@ from dotenv import load_dotenv
 from contextlib import AsyncExitStack
 from mcp_client import MCPClient
 from core.ollama_service import OllamaService
-from core.cli_chat import CliChat
+from core.cli_chat import CliChat, build_cli_chat
 from core.cli import CliApp
 
 load_dotenv()
@@ -67,7 +67,7 @@ async def main():
             )
             clients[client_id] = client
 
-        chat = CliChat(
+        chat = build_cli_chat(
             doc_client=doc_client,
             clients=clients,
             llm_service=llm_service,
