@@ -1,6 +1,8 @@
 # MCP Chat Assistant
 
-A local command-line AI chat assistant combining the **Model Context Protocol (MCP)**, **RAG document retrieval (BM25 + NumPy embedding index)**, **local Ollama tool calling**, and an **automated evaluation suite** — 100% local and free with no paid APIs.
+[![Tests](https://github.com/Kuldeepkolage/MCP-Chat-Assistant/actions/workflows/tests.yml/badge.svg)](https://github.com/Kuldeepkolage/MCP-Chat-Assistant/actions/workflows/tests.yml)
+
+A local command-line AI chat assistant combining the **Model Context Protocol (MCP)**, **RAG document retrieval (BM25 default + optional NumPy embedding index)**, **local Ollama tool calling**, and an **automated evaluation suite** — 100% local and free with no paid APIs. See [docs/EVAL_REPORT.md](docs/EVAL_REPORT.md) for the full offline evaluation report.
 
 ---
 
@@ -105,8 +107,24 @@ Optional flags:
 .\.venv\Scripts\python.exe main.py --retriever bm25
 .\.venv\Scripts\python.exe main.py --retriever embeddings
 .\.venv\Scripts\python.exe main.py --no-concise
+.\.venv\Scripts\python.exe main.py --no-stream
 ```
-- **Answer length**: By default, answers are kept concise (~150 words with a `num_predict=256` ceiling). Disable via `--no-concise` or `CONCISE_ANSWERS=0` (or customize `OLLAMA_NUM_PREDICT`).
+- **Answer length**: By default, answers are kept concise (~150 words with a `num_predict=256` ceiling); truncation appends a continue note. Disable via `--no-concise` or `CONCISE_ANSWERS=0` (or customize `OLLAMA_NUM_PREDICT`).
+- **Streaming**: Tokens stream live in the CLI by default. Disable via `--no-stream` or `STREAM_OUTPUT=0`.
+- **Keep-alive**: Sends `keep_alive=10m` by default (overridable via `OLLAMA_KEEP_ALIVE`; server default is `5m`). Keeping `llama3.1` resident avoids ~`44s` cold reloads, while holding ~`5.3 GB` of shared RAM.
+- **Retriever**: Defaults to `bm25` (zero extra model RAM). Enabling `--retriever embeddings` / `RETRIEVER_TYPE=embeddings` loads a second model (`nomic-embed-text`) into shared RAM and should be measured first on `16 GB` hosts.
+
+### Wrapper Scripts (Run From Any Directory)
+```powershell
+.\scripts\run_tests.ps1       # Runs full fast offline pytest suite
+.\scripts\run_evals.ps1       # Runs reproducible retrieval eval on approved tracked docs
+.\scripts\run_live_smoke.ps1  # Checks Ollama on 127.0.0.1:11434 and runs 10-turn live smoke
+```
+
+### Run Unified Offline Evaluation Report
+```powershell
+.\.venv\Scripts\python.exe -m evals.run_all
+```
 
 ### Run Fast Unit & Integration Suite (CI + Local)
 Runs all offline/fake-model tests, the 25-item regression suite, and the retrieval `Hit Rate@3 >= 0.90` gate (`live_ollama` tests are skipped unless `RUN_LIVE_OLLAMA=1`):

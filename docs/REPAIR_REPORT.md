@@ -187,3 +187,39 @@ All items in `PRESERVE` were verified by the passing test suite (`69 passed, 1 s
 - `scripts/start_ollama_gpu.ps1` and `scripts/check_gpu.ps1` live execution on your host.
 - `evals/answer_eval.py` against live `llama3.1` (`test_live_answer_eval_with_ollama` remains skipped).
 
+---
+
+## Round 3 (Smoke Fix, Privacy, Eval Report, Citations, Streaming & CI)
+
+### Preflight Checklist (Start of Round 3)
+| Task | Initial | Final | Commit | Verification / Notes |
+|---|---|---|---|---|
+| 0. Fix `live_smoke.py` + shared builder + `--dry-run` | TODO | **DONE** | `b317d7b` | `test_live_smoke_dry_run_completes_all_10_turns` (`build_cli_chat` shared by `main.py` & `live_smoke.py`) |
+| 0b. PowerShell wrappers (`run_tests/evals/live_smoke`) | TODO | **DONE** | `4c132d9` | All 3 parse-checked (`0` errors) |
+| 1. Live results analysis | CONDITIONAL | **SKIPPED** | — | `docs/live_smoke_results.md` was empty (0 bytes) due to the prior `num_predict` crash |
+| 2. Privacy & reproducibility | PARTIAL | **DONE** | `21bbc46` | `test_non_approved_docs_are_excluded_from_git_and_committed_docs`, `test_retrieval_eval_defaults_to_approved_tracked_corpus` |
+| 3. Embedding retriever check | PARTIAL | **DONE** | `91a51e9` | `763f47e` added `EmbeddingRetriever`; BM25 is default, `ollama.embed` never called unless `--retriever embeddings` / `RETRIEVER_TYPE=embeddings` |
+| 4. Unified offline `evals.run_all` | TODO | **DONE** | `dc002fb` | `test_eval_run_all_generates_report` -> generates `docs/EVAL_REPORT.md` |
+| 5. Number-grounding check | TODO | **DONE** | `a82c807` | `test_find_ungrounded_numbers_catches_invented_bayes_values` (flags `90`, `0.9`, `0.01`, `0.009`, `0.111`) |
+| 6. Deterministic source citations | TODO | **DONE** | `da80d56` | `test_format_kb_sources_deterministic_and_empty_when_no_results` |
+| 7. CLI streaming + `--no-stream` | TODO | **DONE** | `a31ace6` | `tests/test_streaming_cli.py` (4 tests) |
+| 8. `done_reason=length` truncation note | TODO | **DONE** | `6a1f2b3` | `test_truncation_done_reason_length_appends_note_and_continue_works` |
+| 9. Router review on 32q held-out set | TODO | **DONE** | `test_router` | `test_router_heldout_32_queries`: `32/32` (`100.0%`, `TP=16, TN=16, FP=0, FN=0`) |
+| 10. Keep-alive report | PARTIAL | **DONE** | — | App sends `keep_alive="10m"` (overridable via `OLLAMA_KEEP_ALIVE`; server default is `5m`) |
+| 11. Windows CI workflow + badge | PARTIAL | **DONE** | `ci` | `.github/workflows/tests.yml` (`windows-latest`, Python `3.13`); free for public repos, monthly minute limits for private repos |
+| 12. Docs, `EVAL_REPORT.md`, `RESUME_BULLETS.md` | TODO | **DONE** | final | `README.md`, `docs/REPAIR_REPORT.md`, `docs/RESUME_BULLETS.md` |
+
+### Round 3 Test Count
+- **Before Round 3**: `82 passed, 1 skipped`
+- **After Round 3**: **`94 passed, 1 skipped`** (`9` in `test_tool_calling.py` + `85` in remaining suite, `1` skipped `test_live_answer_eval_with_ollama`)
+
+### `scripts/check_gpu.ps1` Output (Pre-Live-Smoke)
+- `ollama ps`: empty (no model currently loaded).
+- Host RAM: `Total: 15.69 GB | Used: 9.05 GB | Available: 6.64 GB`.
+- `$env:LOCALAPPDATA\Ollama\server.log`: `Iris Xe / Vulkan detected: True`, `ggml-vulkan.dll found: False`, `offloaded 33/33 layers found: False`, `ollama ps shows 100% GPU: False` -> **`RESULT: FAIL`** (because no model is loaded yet and an interactive `ollama serve` terminal logs to stdout/stderr rather than `server.log`).
+
+### Decisions for You & Not Verified (Needs Your Live Run)
+- **Decisions for you**: (1) `keep_alive="10m"` kept as app default (`OLLAMA_KEEP_ALIVE` overrides; holds ~5.3 GB RAM while idle to avoid ~44s reloads); (2) GitHub Actions CI on `windows-latest` is free for public repos and counts against monthly minutes for private repos; (3) Review draft bullets in `docs/RESUME_BULLETS.md`.
+- **Not verified (needs your live run)**: `scripts/run_live_smoke.ps1` against live `llama3.1` (`docs/live_smoke_results.md` is currently empty), `scripts/start_ollama_gpu.ps1`, and `evals/answer_eval.py` live.
+
+
