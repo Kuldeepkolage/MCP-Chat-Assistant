@@ -71,7 +71,7 @@ class Chat:
             self.llm_service.add_assistant_message(self.messages, response)
 
             tool_calls = self.llm_service.get_tool_calls(response)
-            if not tool_calls:
+            if not tool_calls and tools:
                 tool_calls = ToolManager.extract_tool_calls_from_content(
                     self.llm_service.text_from_message(response),
                     tools,

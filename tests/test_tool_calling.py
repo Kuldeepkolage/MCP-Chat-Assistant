@@ -120,20 +120,31 @@ async def test_chat_loop_executes_edit_then_read_via_mcp_client():
     assert "deployment" in tool_msgs[1]["content"]
 
 
-async def test_chat_executes_real_captured_json_in_content_tool_call():
-    """Replay the real raw Case A llama3.1 response that embedded JSON in content."""
-    raw_captured_content = (
+async def test_chat_rejects_prose_embedded_json_and_allows_strict_json_only():
+    """Prose-embedded JSON must never execute; only a standalone (or fenced) JSON tool call with tools attached executes."""
+    prose_with_json = (
         'To answer the user\'s question, we need to understand the query and extract relevant '
         'information. The query is "Hello, who are you?" which is a general greeting.\n\n'
         'Here is the function call with its proper arguments:\n\n'
         '{"name": "search_knowledge_base", "parameters": {"query": "Hello, who are you?", "top_k": 1}}'
     )
+
+    # 1. Embedded JSON in prose must NOT execute as a tool call
+    with patch("core.ollama_service.ollama.chat", return_value=make_text_response(prose_with_json)) as mock_chat:
+        async with MCPClient(command=sys.executable, args=[SERVER_SCRIPT]) as client:
+            llm = OllamaService(model="llama3.1")
+            chat = Chat(llm_service=llm, clients={"doc_client": client})
+            answer = await chat.run("Hello, who are you?")
+
+    assert mock_chat.call_count == 1
+    assert answer == prose_with_json
+    assert [m for m in chat.messages if m.get("role") == "tool"] == []
+
+    # 2. Standalone (or fenced) JSON object with tools attached and valid schema DOES execute
+    fenced_json = '```json\n{"name": "read_doc_contents", "arguments": {"doc_id": "deposition.md"}}\n```'
     fake_responses = [
-        ChatResponse(
-            model="llama3.1",
-            message=Message(role="assistant", content=raw_captured_content),
-        ),
-        make_text_response("Hello! I am an assistant connected to your documents."),
+        make_text_response(fenced_json),
+        make_text_response("The deposition covers Angela Smith, P.E."),
     ]
     call_idx = 0
 
@@ -146,20 +157,27 @@ async def test_chat_executes_real_captured_json_in_content_tool_call():
     async with MCPClient(command=sys.executable, args=[SERVER_SCRIPT]) as client:
         llm = OllamaService(model="llama3.1")
         chat = Chat(llm_service=llm, clients={"doc_client": client})
-
         with patch("core.ollama_service.ollama.chat", side_effect=fake_ollama_chat):
-            answer = await chat.run("Hello, who are you?")
+            answer = await chat.run("Read deposition.md")
 
     assert call_idx == 2
-    assert answer == "Hello! I am an assistant connected to your documents."
+    assert answer == "The deposition covers Angela Smith, P.E."
     tool_msgs = [m for m in chat.messages if m.get("role") == "tool"]
     assert len(tool_msgs) == 1
-    assert tool_msgs[0]["tool_name"] == "search_knowledge_base"
+    assert tool_msgs[0]["tool_name"] == "read_doc_contents"
 
 
 async def test_json_in_content_rejects_unknown_tool_and_invalid_schema():
     async with MCPClient(command=sys.executable, args=[SERVER_SCRIPT]) as client:
         tools = await ToolManager.get_all_tools({"doc_client": client})
+
+    # No tools attached -> never detect even valid JSON
+    valid_json = '{"name": "read_doc_contents", "arguments": {"doc_id": "deposition.md"}}'
+    assert ToolManager.extract_tool_calls_from_content(valid_json, []) == []
+
+    # Embedded JSON in prose -> rejected
+    prose_json = f"Sure, let me check:\n{valid_json}"
+    assert ToolManager.extract_tool_calls_from_content(prose_json, tools) == []
 
     # Unknown tool name must never be detected/executed
     unknown_json = '{"name": "delete_everything", "parameters": {"path": "/"}}'
@@ -172,6 +190,37 @@ async def test_json_in_content_rejects_unknown_tool_and_invalid_schema():
     # Real Case B type mismatch: string '1' for integer top_k is rejected by strict schema check
     bad_type_json = '{"name": "search_knowledge_base", "parameters": {"query": "test", "top_k": "1"}}'
     assert ToolManager.extract_tool_calls_from_content(bad_type_json, tools) == []
+
+
+async def test_tool_argument_validation_and_top_k_coercion_clamping():
+    async with MCPClient(command=sys.executable, args=[SERVER_SCRIPT]) as client:
+        # Valid coercion & clamping: "3" -> 3, 3.0 -> 3, -1 -> 1, 999 -> 5, missing top_k -> 3
+        for raw_args, expected_len_max in [
+            ({"query": "Videowaves", "top_k": "3"}, 3),
+            ({"query": "Videowaves", "top_k": 3.0}, 3),
+            ({"query": "Videowaves", "top_k": -1}, 1),
+            ({"query": "Videowaves", "top_k": 999}, 5),
+            ({"query": "Videowaves"}, 3),
+        ]:
+            resp = make_tool_call_response("search_knowledge_base", raw_args)
+            msgs = await ToolManager.execute_tool_requests({"doc_client": client}, resp)
+            assert len(msgs) == 1
+            assert not msgs[0]["content"].startswith("Tool error:")
+            import json as _json
+            items = _json.loads(msgs[0]["content"])
+            assert 1 <= len(items) <= expected_len_max
+
+        # Invalid top_k (null, non-numeric, bool) and missing required query -> clear error, no crash
+        for bad_args in [
+            {"query": "Videowaves", "top_k": None},
+            {"query": "Videowaves", "top_k": "abc"},
+            {"query": "Videowaves", "top_k": True},
+            {"top_k": 3},
+        ]:
+            resp = make_tool_call_response("search_knowledge_base", bad_args)
+            msgs = await ToolManager.execute_tool_requests({"doc_client": client}, resp)
+            assert len(msgs) == 1
+            assert msgs[0]["content"].startswith("Tool error: Invalid arguments for 'search_knowledge_base'")
 
 
 async def test_chat_passes_system_prompt_and_tool_descriptions_are_scoped():
