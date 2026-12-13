@@ -1,3 +1,4 @@
+import os
 from core.ollama_service import OllamaService
 from mcp_client import MCPClient
 from core.tools import ToolManager
@@ -23,7 +24,9 @@ class Chat:
         await self._process_query(query)
         tools = await ToolManager.get_all_tools(self.clients)
 
-        for _ in range(self.MAX_TOOL_ITERATIONS):
+        for iteration in range(1, self.MAX_TOOL_ITERATIONS + 1):
+            if os.getenv("DEBUG_LLM") == "1":
+                print(f"[DEBUG_LLM] chat iteration={iteration}/{self.MAX_TOOL_ITERATIONS}")
             response = self.llm_service.chat(
                 messages=self.messages,
                 tools=tools,
@@ -40,6 +43,8 @@ class Chat:
                 tool_messages = await ToolManager.execute_tool_requests(
                     self.clients, response
                 )
+                if os.getenv("DEBUG_LLM") == "1":
+                    print(f"[DEBUG_LLM] tool_messages={tool_messages}")
                 self.messages.extend(tool_messages)
                 continue
 

@@ -1,3 +1,5 @@
+import os
+import time
 from typing import Any
 import ollama
 
@@ -117,4 +119,23 @@ class OllamaService:
         if options:
             kwargs["options"] = options
 
-        return ollama.chat(**kwargs)
+        start = time.perf_counter()
+        debug = os.getenv("DEBUG_LLM") == "1"
+        if debug:
+            tool_names = [
+                t.get("function", {}).get("name") if isinstance(t, dict) else getattr(t, "name", str(t))
+                for t in (tools or [])
+            ]
+            print(f"[DEBUG_LLM] -> model={self.model} tools={tool_names}")
+            print(f"[DEBUG_LLM] -> messages={request_messages}")
+
+        response = ollama.chat(**kwargs)
+
+        if debug:
+            elapsed = time.perf_counter() - start
+            print(
+                f"[DEBUG_LLM] <- elapsed={elapsed:.2f}s "
+                f"content={self.text_from_message(response)!r} "
+                f"tool_calls={self.get_tool_calls(response)!r}"
+            )
+        return response
