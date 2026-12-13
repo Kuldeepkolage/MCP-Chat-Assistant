@@ -14,7 +14,9 @@ from core.grounding import (
 )
 from core.ollama_service import OllamaService
 from core.router import (
+    MEMORY_HONESTY_MESSAGE,
     REALTIME_REFUSAL_MESSAGE,
+    is_memory_persistence_query,
     is_realtime_query,
     match_imperative_doc_read,
     route_query,
@@ -25,6 +27,7 @@ from mcp_client import MCPClient
 DEFAULT_SYSTEM_PROMPT = (
     "You are a helpful, concise AI assistant running on the user's own computer with no internet access. "
     "Answer directly using your knowledge and the conversation context. "
+    "You have no persistent memory across sessions: you only see the current session's conversation and cannot store, save, or recall anything between sessions. "
     "Never invent real-time facts, personal details, or document contents."
 )
 
@@ -222,6 +225,36 @@ class Chat:
                         f"tool_calls=0 tool_exec=0.00s llm=0.00s total={total_s:.2f}s"
                     )
                 return REALTIME_REFUSAL_MESSAGE
+
+            if not is_command and is_memory_persistence_query(query):
+                self.messages = self.messages[:history_checkpoint] + [
+                    {"role": "user", "content": query},
+                    {"role": "assistant", "content": MEMORY_HONESTY_MESSAGE},
+                ]
+                self._trim_history()
+                total_s = time.perf_counter() - turn_start
+                self.last_turn_metrics = {
+                    "request_id": request_id,
+                    "generations": 0,
+                    "attach_tools": False,
+                    "route_reason": "memory_guard",
+                    "tool_calls_count": 0,
+                    "tool_exec_s": 0.0,
+                    "llm_total_s": 0.0,
+                    "load_s": 0.0,
+                    "prompt_eval_s": 0.0,
+                    "prompt_eval_tokens": 0,
+                    "eval_s": 0.0,
+                    "eval_tokens": 0,
+                    "total_s": round(total_s, 3),
+                }
+                if os.getenv("DEBUG_LLM") in {"1", "2"}:
+                    print(
+                        f"[DEBUG_LLM] req={request_id} route attach_tools=False reason=memory_guard\n"
+                        f"[DEBUG_LLM] turn_summary req={request_id} generations=0 attach_tools=False "
+                        f"tool_calls=0 tool_exec=0.00s llm=0.00s total={total_s:.2f}s"
+                    )
+                return MEMORY_HONESTY_MESSAGE
 
             imperative_doc = match_imperative_doc_read(query)
             missing_docs: list[str] = list(getattr(self, "_last_missing_docs", []))

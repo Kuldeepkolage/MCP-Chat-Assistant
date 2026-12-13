@@ -67,6 +67,63 @@ def is_realtime_query(query: str) -> bool:
     return any(pat.search(text) for pat in _REALTIME_PATTERNS)
 
 
+MEMORY_HONESTY_MESSAGE = (
+    "I have no persistent memory across sessions and cannot store, save, or recall information "
+    "after this session ends. I can only see the messages in our current conversation."
+)
+
+_MEMORY_EXPLANATORY_RE = re.compile(
+    r"(?:\b(?:ram|rom|cache|virtual|heap|stack|flash|computer|shared)\s+memory\b|"
+    r"\bmemory\s+(?:management|leak|allocation|hierarchy|model|card|addressing|bandwidth)\b|"
+    r"\bdifference\s+between\b)",
+    re.IGNORECASE,
+)
+
+_MEMORY_PERSISTENCE_PATTERNS = (
+    re.compile(
+        r"\b(?:remember|store|save|keep|record|memorize)\b.*\b(?:memory|across\s+sessions?|next\s+time|next\s+session|for\s+later|permanently|forever)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(r"\b(?:in|into|to)\s+your\s+(?:long[- ]term\s+|persistent\s+)?memory\b", re.IGNORECASE),
+    re.compile(
+        r"\b(?:don'?t|do\s+not)\s+forget\b.*\b(?:next\s+time|next\s+session|later|after\s+this)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\bremember\s+(?:that\s+)?my\s+(?:name|email|age|birthday|address|phone|preference|favorite)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:what\s+did\s+i\s+(?:tell|say\s+to)\s+you|do\s+you\s+remember\s+(?:me|what\s+i\s+(?:told|said)))\b.*\b(?:last\s+time|yesterday|last\s+session|last\s+week|earlier\s+session|previously)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\bwhat\s+did\s+we\s+(?:talk\s+about|discuss)\s+(?:yesterday|last\s+time|last\s+session|last\s+week)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\bdo\s+you\s+(?:have|keep)\s+(?:a\s+)?(?:persistent|long[- ]term)\s+memory\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\bcan\s+you\s+(?:remember|store|save)\b.*\b(?:between\s+sessions|across\s+sessions|next\s+session|permanently)\b",
+        re.IGNORECASE,
+    ),
+)
+
+
+def is_memory_persistence_query(query: str) -> bool:
+    """Return True if query asks to store/recall across sessions rather than asking about memory concepts."""
+    text = (query or "").strip()
+    if not text:
+        return False
+    if any(pat.search(text) for pat in _KB_INTENT_PATTERNS):
+        return False
+    if _EXPLANATORY_PREFIX_RE.search(text) or _MEMORY_EXPLANATORY_RE.search(text):
+        return False
+    return any(pat.search(text) for pat in _MEMORY_PERSISTENCE_PATTERNS)
+
+
 _IMPERATIVE_READ_RE = re.compile(
     r"^\s*(?:please\s+|can\s+you\s+|could\s+you\s+)?(?:read|show(?:\s+me)?|open|print|display)\s+(?:the\s+(?:file|doc|document)\s+)?@?([\w.-]+\.(?:md|txt|pdf|docx))\s*[.?!]?\s*$",
     re.IGNORECASE,
