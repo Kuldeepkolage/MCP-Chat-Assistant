@@ -65,8 +65,21 @@ def edit_document(
 ):
     if doc_id not in docs:
         raise ValueError(f"Doc with id {doc_id} not found")
+    if not isinstance(old_str, str) or not old_str.strip():
+        raise ValueError(
+            "old_str is empty. Read the document first with read_doc_contents and pass an exact non-empty existing snippet as old_str."
+        )
+    count = docs[doc_id].count(old_str)
+    if count == 0:
+        raise ValueError(
+            "old_str not found in document. Read the document first with read_doc_contents and copy an exact existing snippet as old_str."
+        )
+    if count > 1:
+        raise ValueError(
+            f"old_str found {count} times in document. Read the document first with read_doc_contents and pass a longer unique snippet as old_str."
+        )
 
-    docs[doc_id] = docs[doc_id].replace(old_str, new_str)
+    docs[doc_id] = docs[doc_id].replace(old_str, new_str, 1)
 
 
 @mcp.tool(

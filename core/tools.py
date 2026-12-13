@@ -222,6 +222,14 @@ class ToolManager:
             except jsonschema.ValidationError as exc:
                 return args, f"Invalid arguments for '{tool_name}': {exc.message}"
 
+        if tool_name == "edit_document":
+            old_str = args.get("old_str")
+            if not isinstance(old_str, str) or not old_str.strip():
+                return args, (
+                    "Invalid arguments for 'edit_document': old_str is empty. "
+                    "Read the document first with read_doc_contents and pass an exact non-empty existing snippet as old_str."
+                )
+
         return args, None
 
     @classmethod
