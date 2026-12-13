@@ -85,6 +85,9 @@ class CliChat(Chat):
             return
 
         added_resources = await self._extract_resources(query)
+        if not added_resources.strip():
+            self.messages.append({"role": "user", "content": query})
+            return
 
         prompt = f"""
         The user has a question:
@@ -92,16 +95,13 @@ class CliChat(Chat):
         {query}
         </query>
 
-        The following context may be useful in answering their question:
+        The following context contains the full referenced document(s):
         <context>
         {added_resources}
         </context>
 
-        Note the user's query might contain references to documents like "@report.docx". The "@" is only
-        included as a way of mentioning the doc. The actual name of the document would be "report.docx".
-        If the document content is included in this prompt, you don't need to use an additional tool to read the document.
-        Answer the user's question directly and concisely. Start with the exact information they need. 
-        Don't refer to or mention the provided context in any way - just use it to inform your answer.
+        The full document content is already included above, so do NOT call any tools.
+        Respond with the facts from the document directly and concisely, without mentioning the <context> tags.
         """
 
         self.messages.append({"role": "user", "content": prompt})

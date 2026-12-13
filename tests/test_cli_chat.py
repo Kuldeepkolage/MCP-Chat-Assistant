@@ -52,6 +52,18 @@ async def test_extract_resources_parses_at_mentions():
     assert "missing.md" not in extracted
 
 
+async def test_process_query_skips_context_wrapper_when_no_at_mention():
+    doc_client = make_mock_doc_client()
+    chat = CliChat(
+        doc_client=doc_client,
+        clients={"doc_client": doc_client},
+        llm_service=OllamaService("llama3.1"),
+    )
+
+    await chat._process_query("Hello, who are you?")
+    assert chat.messages == [{"role": "user", "content": "Hello, who are you?"}]
+
+
 async def test_process_query_injects_document_context():
     doc_client = make_mock_doc_client()
     chat = CliChat(
