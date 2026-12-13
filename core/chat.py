@@ -200,6 +200,47 @@ class Chat:
                 return REALTIME_REFUSAL_MESSAGE
 
             imperative_doc = match_imperative_doc_read(query)
+            missing_docs: list[str] = list(getattr(self, "_last_missing_docs", []))
+            if not is_command and imperative_doc and available_doc_ids:
+                if not any(d.lower() == imperative_doc.lower() for d in available_doc_ids):
+                    if imperative_doc not in missing_docs:
+                        missing_docs.append(imperative_doc)
+
+            if not is_command and missing_docs and available_doc_ids:
+                missing_str = ", ".join(missing_docs)
+                avail_str = ", ".join(available_doc_ids)
+                noun = "Document" if len(missing_docs) == 1 else "Documents"
+                verb = "was" if len(missing_docs) == 1 else "were"
+                reply = f"{noun} {missing_str} {verb} not found. Available documents: {avail_str}"
+                self.messages = self.messages[:history_checkpoint] + [
+                    {"role": "user", "content": query},
+                    {"role": "assistant", "content": reply},
+                ]
+                self._trim_history()
+                total_s = time.perf_counter() - turn_start
+                self.last_turn_metrics = {
+                    "request_id": request_id,
+                    "generations": 0,
+                    "attach_tools": False,
+                    "route_reason": "missing_doc",
+                    "tool_calls_count": 0,
+                    "tool_exec_s": 0.0,
+                    "llm_total_s": 0.0,
+                    "load_s": 0.0,
+                    "prompt_eval_s": 0.0,
+                    "prompt_eval_tokens": 0,
+                    "eval_s": 0.0,
+                    "eval_tokens": 0,
+                    "total_s": round(total_s, 3),
+                }
+                if os.getenv("DEBUG_LLM") in {"1", "2"}:
+                    print(
+                        f"[DEBUG_LLM] req={request_id} route attach_tools=False reason=missing_doc missing={missing_docs}\n"
+                        f"[DEBUG_LLM] turn_summary req={request_id} generations=0 attach_tools=False "
+                        f"tool_calls=0 tool_exec=0.00s llm=0.00s total={total_s:.2f}s"
+                    )
+                return reply
+
             if not is_command and imperative_doc and available_doc_ids:
                 matched_id = next(
                     (d for d in available_doc_ids if d.lower() == imperative_doc.lower()),

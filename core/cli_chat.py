@@ -25,6 +25,7 @@ class CliChat(Chat):
 
         self.doc_client: MCPClient = doc_client
         self._last_injected_docs: set[str] = set()
+        self._last_missing_docs: list[str] = []
         self._last_was_command: bool = False
 
     async def list_prompts(self) -> list[Prompt]:
@@ -42,20 +43,26 @@ class CliChat(Chat):
         return await self.doc_client.get_prompt(command, {"doc_id": doc_id})
 
     async def _extract_resources(self, query: str) -> str:
-        mentions = [word[1:] for word in query.split() if word.startswith("@")]
+        raw_mentions = [word[1:].rstrip(".,?!:;)") for word in query.split() if word.startswith("@")]
+        mentions = [m for m in raw_mentions if m]
         if not mentions:
             self._last_injected_docs = set()
+            self._last_missing_docs = []
             return ""
 
         try:
             doc_ids = await self.list_docs_ids()
         except Exception:
             self._last_injected_docs = set()
+            self._last_missing_docs = []
             return ""
+
+        doc_by_lower = {d.lower(): d for d in doc_ids}
+        self._last_missing_docs = [m for m in mentions if m.lower() not in doc_by_lower]
 
         mentioned_docs: list[Tuple[str, str]] = []
         for doc_id in doc_ids:
-            if doc_id in mentions:
+            if doc_id.lower() in {m.lower() for m in mentions}:
                 try:
                     content = await self.get_doc_content(doc_id)
                     mentioned_docs.append((doc_id, content))
@@ -104,6 +111,7 @@ class CliChat(Chat):
 
     async def _process_query(self, query: str):
         self._last_injected_docs = set()
+        self._last_missing_docs = []
         self._last_was_command = False
         if await self._process_command(query):
             self._last_was_command = True

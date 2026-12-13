@@ -88,3 +88,26 @@ async def test_summarize_doc_stays_model_directed_and_sends_tool_result():
     assert len(observed) == 2
     assert any(m.get("role") == "tool" and "Angela Smith" in m.get("content", "") for m in observed[1])
     assert "Angela Smith" in ans
+
+
+async def test_missing_at_file_and_imperative_read_return_deterministic_not_found_zero_gens():
+    docs = {
+        "deposition.md": "This deposition covers the testimony of Angela Smith, P.E.",
+        "plan.md": "The plan outlines implementation.",
+    }
+    client = _make_doc_client(docs)
+    chat = CliChat(doc_client=client, clients={"doc_client": client}, llm_service=OllamaService("llama3.1"))
+
+    with patch("core.ollama_service.ollama.chat") as mock_chat:
+        ans1 = await chat.run("Tell me about @does_not_exist.md")
+        ans2 = await chat.run("Read missing.txt")
+        # Mixed message containing both real and missing @file
+        ans3 = await chat.run("Compare @deposition.md and @missing2.md")
+
+    mock_chat.assert_not_called()
+    assert "does_not_exist.md" in ans1 and "Available documents: deposition.md, plan.md" in ans1
+    assert "missing.txt" in ans2 and "Available documents: deposition.md, plan.md" in ans2
+    assert "missing2.md" in ans3 and "Available documents: deposition.md, plan.md" in ans3
+    assert chat.last_turn_metrics["generations"] == 0
+    assert chat.last_turn_metrics["route_reason"] == "missing_doc"
+    assert all("<context>" not in m.get("content", "") for m in chat.messages)

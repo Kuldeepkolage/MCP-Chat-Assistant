@@ -159,7 +159,7 @@ async def test_chat_rejects_prose_embedded_json_and_allows_strict_json_only():
         llm = OllamaService(model="llama3.1")
         chat = Chat(llm_service=llm, clients={"doc_client": client})
         with patch("core.ollama_service.ollama.chat", side_effect=fake_ollama_chat):
-            answer = await chat.run("Read deposition.md")
+            answer = await chat.run("Summarize deposition.md")
 
     assert call_idx == 2
     assert answer == "The deposition covers Angela Smith, P.E."
@@ -254,7 +254,7 @@ async def test_chat_stops_at_max_tool_iterations_with_clear_message():
         llm = OllamaService(model="llama3.1")
         chat = Chat(llm_service=llm, clients={"doc_client": client}, max_iterations=2)
         with patch("core.ollama_service.ollama.chat", side_effect=always_tool_call):
-            answer = await chat.run("Read deposition.md")
+            answer = await chat.run("Summarize deposition.md")
 
     assert "maximum of 2 tool-calling iterations" in answer
 
