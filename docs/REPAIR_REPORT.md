@@ -140,3 +140,50 @@ All items in `PRESERVE` were verified by the passing test suite (`69 passed, 1 s
 2. **RAM headroom**: Consider closing heavy browser/IDE tabs before live `llama3.1` sessions, as `< 1 GB` free RAM remains after model load on 16 GB shared memory.
 3. **`app.egg-info/`**: Untracked and gitignored; left untouched on disk (`.venv` has no `setuptools` installed for offline editable rebuild).
 4. **Branch**: All commits remain on `fix/orchestration-audit` for your review before merging to `main`.
+
+---
+
+## Round 2 (Hardening, Compaction, Scripts & Audit)
+
+### Preflight Checklist (Start of Round 2)
+| Task | Initial Status | Final Status | Commit | Proof / Notes |
+|---|---|---|---|---|
+| 1. History compaction & token budget | PARTIAL | **DONE** | `47adc7e` | `tests/test_history_compaction.py` (4 tests) |
+| 2. Prompt-eval prefix stability | TODO | **DONE** | `bda0d24` | `test_system_prompt_prefix_is_stable_across_direct_and_tool_turns` |
+| 3. KB answer wording | PARTIAL | **DONE** | `d6fb615` | `test_kb_grounding_and_no_results_wording_requirements` |
+| 4. Router phrasing audit (52 queries) | PARTIAL | **DONE** | `e9c71c7` | `test_router_phrasing_audit_52_queries` (26 KB + 26 non-KB) |
+| 5. Retrieval review & +12 post_tuning | PARTIAL | **DONE** | `45e4e05` | `evals/retrieval_eval.py`, `tests/test_retrieval_eval.py` |
+| 6. Concise answer length (`num_predict`) | TODO | **DONE** | `f83d7fa` | `tests/test_answer_length.py` (2 tests), `--no-concise` |
+| 7. Failure handling & Ollama offline | PARTIAL | **DONE** | `cec93d1` | `tests/test_failure_handling.py` (3 tests) |
+| 8. MCP E2E on temp docs copy | TODO | **DONE** | `4a7f76e` | `test_mcp_e2e_on_temp_docs_copy_read_edit_missing_invalid_args` |
+| 9. `scripts/live_smoke.py` | TODO | **DONE** | `e90ad0a` | `scripts/live_smoke.py` (syntax-checked, not run live) |
+| 10. GPU PowerShell helpers | TODO | **DONE** | `9bd8006` | `scripts/start_ollama_gpu.ps1`, `scripts/check_gpu.ps1` |
+| 11. Housekeeping | PARTIAL | **DONE** | `c8bf449` | `*.log` in `.gitignore`, 0 `claude` in source/docs, 10 approved PDFs |
+| 12. Docs, Mermaid, Resume Bullets | TODO | **DONE** | final | `README.md`, `docs/REPAIR_REPORT.md`, `docs/RESUME_BULLETS.md` |
+
+### Round 2 Test Count
+- **Before Round 2**: `69 passed, 1 skipped`
+- **After Round 2**: **`82 passed, 1 skipped`** (`53.73s`, `pytest -v`)
+
+### Task 2 Finding (Prompt-Eval Prefix Stability)
+- `Chat.run` previously swapped `DEFAULT_SYSTEM_PROMPT` for a completely different `TOOL_SYSTEM_PROMPT` on tool turns, changing the leading system prompt prefix.
+- **Fix**: `TOOL_SYSTEM_PROMPT` now appends `TOOL_SYSTEM_SUFFIX` *after* `DEFAULT_SYSTEM_PROMPT`, keeping the leading system prompt invariant across all turns.
+- **Remaining runtime limitation**: When `tools != None`, Ollama's `llama3.1` Go template itself injects tool JSON schemas into the system block, so switching between `tools=None` and `tools=[...]` still alters the rendered prompt prefix at the template layer.
+
+### Task 4 Router Audit Summary (52 Phrasings)
+- **Before fix**: `21/26` KB passed (`5` misses: `"question bank"`, `"study files"`, `"resume"`, `"Summarize the deposition"`); `26/26` non-KB passed (`0` false triggers, including `"my laptop is slow"`, `"my Python script"`, `"my Wi-Fi"`).
+- **After fix** (`core/router.py`): **`26/26` KB + `26/26` non-KB = `52/52` (100%)** in `test_router_phrasing_audit_52_queries`.
+
+### Task 5 Retrieval Review (262-Chunk Local Corpus)
+- **2 Remaining False Positives (out of 6 baseline `out_of_scope` queries)**:
+  1. `q36` (`"Who won the 2026 FIFA World Cup final and what was the score?"`) -> `KULDEEP_MASTER_CONTEXT.md` (`10.5077`), `Videowaves_Campus_Brief_Engineering.pdf` (`7.5994`, `6.9516`): matched `"2026"` + `"final"` (`2/7 = 0.29 >= 0.25` coverage).
+  2. `q38` (`"What database engine and port number does the MxAstro production server use?"`) -> `Kuldeep_Resume(FDE).pdf` (`7.5971`, `7.1293`): matched `"production"` + `"database"` (`2/8 = 0.25 >= 0.25` coverage).
+- **Post-tuning split (`12` new queries: `6` out-of-scope, `3` paraphrase, `3` near-duplicate)**:
+  - `Hit@1 = 83.3%`, `Hit@3 = 83.3%`, `MRR@5 = 0.8333`, `Out-of-Scope FP Rate = 33.3%` (`paraphrase = 100.0%`, `near_duplicate = 66.7%`).
+- **Combined 52-query local eval**: `Hit@1 = 82.5%`, `Hit@3 = 87.5%`, `MRR@5 = 0.8458`, `Out-of-Scope FP Rate = 33.3%`.
+
+### Not Verified (Needs Your Live Run)
+- `scripts/live_smoke.py` against live `llama3.1` (not run per RAM constraint; `0.58 GB` free RAM after model load in Phase 6).
+- `scripts/start_ollama_gpu.ps1` and `scripts/check_gpu.ps1` live execution on your host.
+- `evals/answer_eval.py` against live `llama3.1` (`test_live_answer_eval_with_ollama` remains skipped).
+

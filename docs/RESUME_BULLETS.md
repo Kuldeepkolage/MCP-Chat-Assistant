@@ -1,0 +1,9 @@
+# Draft Resume Bullets (QA & Testing Angle)
+
+> **Status: DRAFT for your confirmation.** All numbers below come strictly from measured runs in `docs/REPAIR_REPORT.md` and `evals/retrieval_eval.py`.
+
+- Built and verified a **25-item automated regression suite** (`tests/test_regression_25.py`) and **80+-test offline/fake-model pytest suite** covering MCP tool calling, schema validation, argument coercion/clamping, streaming timeout rollback, and failure isolation (`ConnectionError`, missing documents, Ctrl+C cancellation) without modifying production documents.
+- Designed a **deterministic pre-model intent router** (`core/router.py`) audited across **52 realistic KB and non-KB phrasings** (`52/52` pass), eliminating unnecessary tool-calling generations on greetings, general queries, follow-ups, and already-injected `@file` turns (**2+ -> 1 generation/turn**).
+- Audited and upgraded the **BM25 RAG evaluation harness** (`evals/retrieval_eval.py`, `evals/golden_dataset.jsonl`) from 40 to **52 questions** (including **12 labeled `post_tuning` queries**), adding out-of-scope false-positive tracking and reducing the false-positive rate from **100.0% to 33.3%** while raising tracked `Hit Rate@1` from **91.2% to 97.1%** (`MRR@5` **0.9471 -> 0.9765**).
+- Hardened **tool-call safety and grounding** (`core/tools.py`, `core/grounding.py`) by blocking prose-embedded JSON execution, enforcing `jsonschema` validation with `top_k` coercion/clamping (`1..5`), adding a deterministic AST arithmetic/Bayes helper, and preventing ungrounded numeric extrapolation on question-bank PDFs.
+- Implemented **hardware-aware observability and GPU verification** (`core/ollama_service.py`, `scripts/live_smoke.py`, `scripts/check_gpu.ps1`) capturing per-stage timings (`load`, `prompt_eval`, `eval`, `tool_exec`), `33/33` Vulkan iGPU layer offload verification, and a `< 1 GB` shared-RAM safety guard.

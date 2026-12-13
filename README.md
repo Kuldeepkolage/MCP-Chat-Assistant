@@ -6,22 +6,19 @@ A local command-line AI chat assistant combining the **Model Context Protocol (M
 
 ## Architecture
 
-```text
-User (prompt_toolkit CLI: core/cli.py)
-  │
-  ├── @filename ──► MCP Resource context injection (core/cli_chat.py)
-  ├── /command  ──► MCP Prompt templates (/format, /summarize)
-  └── Chat + Tool Loop (core/chat.py + core/ollama_service.py)
-          │
-          ▼  (stdio JSON-RPC via mcp_client.py)
-     MCP Server (mcp_server.py)
-       ├── Tools: read_doc_contents, edit_document, search_knowledge_base
-       ├── Resources: docs://documents, docs://documents/{doc_id}
-       ├── Prompts: format, summarize
-       └── RAG Pipeline (rag/)
-             ├── loader.py    (.md, .txt, .pdf via pypdf; skips scanned/empty PDFs)
-             ├── chunker.py   (overlapping character chunks with source & offsets)
-             └── retriever.py (Retriever ABC: BM25Retriever or EmbeddingRetriever)
+```mermaid
+flowchart TD
+    User["User (prompt_toolkit CLI: core/cli.py)"] --> CliChat["CliChat (core/cli_chat.py)"]
+    CliChat -->|"@file resource injection"| MCPClient["MCPClient (mcp_client.py)"]
+    CliChat -->|"Chat.run()"| Router["Deterministic Router (core/router.py)"]
+    Router -->|"No tools (direct / @file-only)"| Ollama["OllamaService (core/ollama_service.py)"]
+    Router -->|"Tools attached (KB / doc intent)"| Ollama
+    Ollama -->|"Tool calls + schema validation"| Tools["ToolManager (core/tools.py)"]
+    Tools -->|"stdio JSON-RPC"| MCPClient
+    MCPClient --> Server["MCP Server (mcp_server.py)"]
+    Server --> DocTools["read_doc_contents / edit_document"]
+    Server --> KBTool["search_knowledge_base"]
+    KBTool --> Retriever["BM25Retriever / EmbeddingRetriever (rag/retriever.py)"]
 ```
 
 ### Key Components
@@ -90,37 +87,48 @@ User (prompt_toolkit CLI: core/cli.py)
 
 ## Running the App, Tests, and Evals
 
+### Start Ollama with Vulkan GPU Offload (Windows)
+```powershell
+.\scripts\start_ollama_gpu.ps1
+```
+Verify GPU offload, RAM, and Vulkan log evidence:
+```powershell
+.\scripts\check_gpu.ps1
+```
+
 ### Run the Interactive CLI App
 ```powershell
 .\.venv\Scripts\python.exe main.py
 ```
-Optional retriever flag (overrides `RETRIEVER_TYPE`):
+Optional flags:
 ```powershell
 .\.venv\Scripts\python.exe main.py --retriever bm25
 .\.venv\Scripts\python.exe main.py --retriever embeddings
+.\.venv\Scripts\python.exe main.py --no-concise
 ```
+- **Answer length**: By default, answers are kept concise (~150 words with a `num_predict=256` ceiling). Disable via `--no-concise` or `CONCISE_ANSWERS=0` (or customize `OLLAMA_NUM_PREDICT`).
 
 ### Run Fast Unit & Integration Suite (CI + Local)
 Runs all offline/fake-model tests, the 25-item regression suite, and the retrieval `Hit Rate@3 >= 0.90` gate (`live_ollama` tests are skipped unless `RUN_LIVE_OLLAMA=1`):
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -v
 ```
-Latest measured fast suite result: **`69 passed, 1 skipped`**.
 
 ### Run Retrieval Evals (CI + Local, No LLM Required)
 ```powershell
 .\.venv\Scripts\python.exe -m evals.retrieval_eval
 ```
 
-### Run Live Smoke Set (Local-Only, Requires Running Ollama + Pulled Model)
+### Run Live Smoke Test (Local-Only, Requires Running Ollama + Pulled Model)
+Runs the fixed 10-turn read-only smoke sequence with a `< 1 GB` available-RAM safety guard and writes `docs/live_smoke_results.md`:
 ```powershell
-.\.venv\Scripts\python.exe -m evals.smoke_eval
+.\.venv\Scripts\python.exe scripts\live_smoke.py
 ```
-Or run live answer evals / pytest live marker:
-```powershell
-.\.venv\Scripts\python.exe -m evals.answer_eval
-$env:RUN_LIVE_OLLAMA="1"; .\.venv\Scripts\python.exe -m pytest -v -m live_ollama
-```
+
+## Known Limitations
+- **Hardware speed floor**: ~`2.9–4.0 tok/s` for an 8B model (`llama3.1`) on Intel Iris Xe shared memory, plus ~`44s` cold model load.
+- **Shared RAM pressure**: On a `16 GB` laptop, loading the `5.3 GB` model leaves `< 1 GB` free RAM if background apps/IDE are open; close heavy apps before live runs.
+- **Small-model & lexical BM25 limits**: BM25 cannot disambiguate homonyms without semantic reranking (2/6 baseline out-of-scope queries still return hits and rely on the one-sentence abstention prompt); `llama3.1` 8B should not be trusted for unverified mental arithmetic.
 
 ---
 
