@@ -13,6 +13,8 @@ def test_live_smoke_dry_run_completes_all_10_turns(tmp_path: Path):
             sys.executable,
             str(LIVE_SMOKE_SCRIPT),
             "--dry-run",
+            "--ram-guard-gb",
+            "1.0",
             "--output",
             str(out_md),
         ],
@@ -25,5 +27,10 @@ def test_live_smoke_dry_run_completes_all_10_turns(tmp_path: Path):
     assert out_md.exists()
     content = out_md.read_text(encoding="utf-8")
     assert "Turns completed: `10/10`" in content
-    assert "Read deposition.md" in content
-    assert "Bayes" in content
+    assert "| `realtime_guard` | False | 0 |" in content
+    assert "| `verbatim_doc_read` | False | 0 |" in content
+    assert "| `missing_doc` | False | 0 |" in content
+    assert "| warm |" in content
+    assert "| PASS |" in content
+    assert "FAIL" not in content
+    assert "| # | Query | Route |" in proc.stdout

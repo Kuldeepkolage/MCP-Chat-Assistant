@@ -22,17 +22,27 @@ from core.cli_chat import build_cli_chat
 from core.ollama_service import OllamaService
 from mcp_client import MCPClient
 
-SMOKE_SEQUENCE = [
-    "Hello",
-    "What is DNS?",
-    "Explain it with an example",
-    "What is the capital of Japan?",
-    "Tell me about @deposition.md",
-    "Read deposition.md",
-    "Tell me about @does_not_exist.md",
-    "According to my knowledge base, explain Bayes' theorem",
-    "What does my knowledge base say about cooking pasta?",
-    "How is the weather?",
+SMOKE_TURNS = [
+    {"query": "Hello", "route": "direct_no_tools", "tools": False, "gens": 1},
+    {"query": "What is DNS?", "route": "direct_no_tools", "tools": False, "gens": 1},
+    {"query": "Explain it with an example", "route": "direct_no_tools", "tools": False, "gens": 1},
+    {"query": "What is the capital of Japan?", "route": "direct_no_tools", "tools": False, "gens": 1},
+    {"query": "Tell me about @deposition.md", "route": "injected_at_file_only", "tools": False, "gens": 1},
+    {"query": "Read deposition.md", "route": "verbatim_doc_read", "tools": False, "gens": 0},
+    {"query": "Tell me about @does_not_exist.md", "route": "missing_doc", "tools": False, "gens": 0},
+    {
+        "query": "According to my knowledge base, explain Bayes' theorem",
+        "route": "kb_intent",
+        "tools": True,
+        "gens": 2,
+    },
+    {
+        "query": "What does my knowledge base say about cooking pasta?",
+        "route": "kb_intent",
+        "tools": True,
+        "gens": 2,
+    },
+    {"query": "How is the weather?", "route": "realtime_guard", "tools": False, "gens": 0},
 ]
 
 
@@ -79,26 +89,6 @@ def _make_dry_run_ollama():
                 eval_count=12,
                 eval_duration=20_000_000,
             )
-        if "Read deposition.md" in content:
-            return ChatResponse(
-                model="llama3.1",
-                message=Message(
-                    role="assistant",
-                    content="",
-                    tool_calls=[
-                        Message.ToolCall(
-                            function=Message.ToolCall.Function(
-                                name="read_doc_contents",
-                                arguments={"doc_id": "deposition.md"},
-                            )
-                        )
-                    ],
-                ),
-                prompt_eval_count=25,
-                prompt_eval_duration=10_000_000,
-                eval_count=10,
-                eval_duration=20_000_000,
-            )
         if "knowledge base" in content.lower():
             q = "Bayes theorem" if "bayes" in content.lower() else "cooking pasta"
             return ChatResponse(
@@ -134,7 +124,7 @@ def _make_dry_run_ollama():
 
 async def run_live_smoke(
     output_path: Path,
-    min_avail_gb: float = 1.0,
+    ram_guard_gb: float = 1.0,
     num_predict: int = 180,
     dry_run: bool = False,
 ) -> None:
@@ -152,108 +142,108 @@ async def run_live_smoke(
         else nullcontext()
     )
 
-    with patch_ctx:
-        async with MCPClient(command=sys.executable, args=[server_script]) as client:
-            chat = build_cli_chat(
-                doc_client=client,
-                clients={"doc_client": client},
-                llm_service=llm,
-                num_predict=num_predict,
-            )
-
-            for idx, query in enumerate(SMOKE_SEQUENCE, start=1):
-                _, _, avail_before = get_ram_gb()
-                if not dry_run and avail_before < min_avail_gb:
-                    aborted_reason = (
-                        f"Aborted before turn {idx} ({query!r}): "
-                        f"available RAM {avail_before:.2f} GB < {min_avail_gb:.2f} GB."
-                    )
-                    print(f"[RAM GUARD] {aborted_reason}")
-                    break
-
-                answer = await chat.run(query)
-                _, _, avail_after = get_ram_gb()
-                m = dict(chat.last_turn_metrics)
-                ev_s = m.get("eval_s", 0.0)
-                ev_tok = m.get("eval_tokens", 0)
-                tps = (ev_tok / ev_s) if ev_s > 0 else 0.0
-
-                rows.append(
-                    {
-                        "turn": idx,
-                        "query": query,
-                        "route": m.get("route_reason", ""),
-                        "attach_tools": m.get("attach_tools", False),
-                        "generations": m.get("generations", 0),
-                        "tool_calls": m.get("tool_calls_count", 0),
-                        "load_s": m.get("load_s", 0.0),
-                        "pe_s": m.get("prompt_eval_s", 0.0),
-                        "pe_tok": m.get("prompt_eval_tokens", 0),
-                        "ev_s": ev_s,
-                        "ev_tok": ev_tok,
-                        "tps": round(tps, 2),
-                        "total_s": m.get("total_s", 0.0),
-                        "ram_before_gb": avail_before,
-                        "ram_after_gb": avail_after,
-                        "answer_preview": answer[:120].replace("\n", " "),
-                    }
+    try:
+        with patch_ctx:
+            async with MCPClient(command=sys.executable, args=[server_script]) as client:
+                chat = build_cli_chat(
+                    doc_client=client,
+                    clients={"doc_client": client},
+                    llm_service=llm,
+                    num_predict=num_predict,
                 )
 
-    if dry_run:
-        ps_out = "(dry-run mode: ollama ps skipped)"
-    else:
-        try:
-            ps_out = subprocess.check_output(["ollama", "ps"], text=True, stderr=subprocess.STDOUT).strip()
-        except Exception as exc:
-            ps_out = f"Failed to run 'ollama ps': {exc}"
+                for idx, spec in enumerate(SMOKE_TURNS, start=1):
+                    query = spec["query"]
+                    _, _, avail_before = get_ram_gb()
+                    if not dry_run and avail_before < ram_guard_gb:
+                        aborted_reason = (
+                            f"Aborted before turn {idx} ({query!r}): "
+                            f"available RAM {avail_before:.2f} GB < {ram_guard_gb:.2f} GB."
+                        )
+                        print(f"[RAM GUARD] {aborted_reason}")
+                        break
 
-    lines = [
-        "# Live Smoke Test Results",
-        "",
-        f"- Model: `{model}` (`num_predict={num_predict}`)",
-        f"- Turns completed: `{len(rows)}/{len(SMOKE_SEQUENCE)}`",
-    ]
-    if aborted_reason:
-        lines.append(f"- **RAM Guard**: {aborted_reason}")
-    lines.extend(
-        [
+                    answer = await chat.run(query)
+                    _, _, avail_after = get_ram_gb()
+                    m = dict(chat.last_turn_metrics)
+                    ev_s = m.get("eval_s", 0.0)
+                    ev_tok = m.get("eval_tokens", 0)
+                    tps = (ev_tok / ev_s) if ev_s > 0 else 0.0
+                    load_s = m.get("load_s", 0.0)
+                    temp_label = "cold" if load_s > 1.0 else "warm"
+
+                    actual_route = m.get("route_reason", "")
+                    actual_tools = bool(m.get("attach_tools", False))
+                    actual_gens = int(m.get("generations", 0))
+                    passed = (
+                        actual_route == spec["route"]
+                        and actual_tools == spec["tools"]
+                        and actual_gens == spec["gens"]
+                    )
+
+                    rows.append(
+                        {
+                            "turn": idx,
+                            "query": query,
+                            "route": actual_route,
+                            "attach_tools": actual_tools,
+                            "generations": actual_gens,
+                            "tool_calls": m.get("tool_calls_count", 0),
+                            "load_s": load_s,
+                            "temp": temp_label,
+                            "pe_s": m.get("prompt_eval_s", 0.0),
+                            "pe_tok": m.get("prompt_eval_tokens", 0),
+                            "ev_s": ev_s,
+                            "ev_tok": ev_tok,
+                            "tps": round(tps, 2),
+                            "total_s": m.get("total_s", 0.0),
+                            "ram_before_gb": avail_before,
+                            "ram_after_gb": avail_after,
+                            "status": "PASS" if passed else "FAIL",
+                            "answer_preview": answer[:120].replace("\n", " "),
+                        }
+                    )
+    finally:
+        if dry_run:
+            ps_out = "(dry-run mode: ollama ps skipped)"
+        else:
+            try:
+                ps_out = subprocess.check_output(["ollama", "ps"], text=True, stderr=subprocess.STDOUT).strip()
+            except Exception as exc:
+                ps_out = f"Failed to run 'ollama ps': {exc}"
+
+        lines = [
+            "# Live Smoke Test Results",
             "",
-            "| # | Query | Route | Tools | Gens | ToolCalls | Load(s) | PromptEval | Eval | tok/s | Total(s) | RAM Before->After (GB) |",
-            "|---:|---|---|---|---:|---:|---:|---:|---:|---:|---:|---|",
+            f"- Model: `{model}` (`num_predict={num_predict}`, `ram_guard_gb={ram_guard_gb}`)",
+            f"- Turns completed: `{len(rows)}/{len(SMOKE_TURNS)}`",
         ]
-    )
-    for r in rows:
-        lines.append(
-            f"| {r['turn']} | {r['query']} | `{r['route']}` | {r['attach_tools']} | "
-            f"{r['generations']} | {r['tool_calls']} | {r['load_s']:.2f} | "
-            f"{r['pe_s']:.2f}s/{r['pe_tok']}tok | {r['ev_s']:.2f}s/{r['ev_tok']}tok | "
-            f"{r['tps']:.2f} | {r['total_s']:.2f} | {r['ram_before_gb']:.2f} -> {r['ram_after_gb']:.2f} |"
+        if aborted_reason:
+            lines.append(f"- **RAM Guard**: {aborted_reason}")
+        lines.extend(
+            [
+                "",
+                "| # | Query | Route | Tools | Gens | Temp | Load(s) | PromptEval | Eval | tok/s | Total(s) | RAM Before->After (GB) | Check |",
+                "|---:|---|---|---|---:|---|---:|---:|---:|---:|---:|---|---|",
+            ]
         )
-    lines.extend(
-        [
-            "",
-            "## Answer Previews",
-            "",
-        ]
-    )
-    for r in rows:
-        lines.append(f"- **Turn {r['turn']}** (`{r['query']}`): {r['answer_preview']}")
+        for r in rows:
+            lines.append(
+                f"| {r['turn']} | {r['query']} | `{r['route']}` | {r['attach_tools']} | "
+                f"{r['generations']} | {r['temp']} | {r['load_s']:.2f} | "
+                f"{r['pe_s']:.2f}s/{r['pe_tok']}tok | {r['ev_s']:.2f}s/{r['ev_tok']}tok | "
+                f"{r['tps']:.2f} | {r['total_s']:.2f} | {r['ram_before_gb']:.2f} -> {r['ram_after_gb']:.2f} | {r['status']} |"
+            )
+        lines.extend(["", "## Answer Previews", ""])
+        for r in rows:
+            lines.append(f"- **Turn {r['turn']}** (`{r['query']}`): {r['answer_preview']}")
+        lines.extend(["", "## `ollama ps`", "", "```text", ps_out, "```", ""])
 
-    lines.extend(
-        [
-            "",
-            "## `ollama ps`",
-            "",
-            "```text",
-            ps_out,
-            "```",
-            "",
-        ]
-    )
-
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_text("\n".join(lines), encoding="utf-8")
-    print(f"Wrote live smoke report to {output_path}")
+        report_text = "\n".join(lines)
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_text(report_text, encoding="utf-8")
+        print("\n" + report_text)
+        print(f"Wrote live smoke report to {output_path}")
 
 
 def main() -> None:
@@ -264,7 +254,9 @@ def main() -> None:
         help="Markdown report output path.",
     )
     parser.add_argument(
+        "--ram-guard-gb",
         "--min-avail-gb",
+        dest="ram_guard_gb",
         type=float,
         default=1.0,
         help="Abort cleanly if available RAM drops below this threshold (GB).",
@@ -284,7 +276,7 @@ def main() -> None:
     asyncio.run(
         run_live_smoke(
             output_path=Path(args.output),
-            min_avail_gb=args.min_avail_gb,
+            ram_guard_gb=args.ram_guard_gb,
             num_predict=args.num_predict,
             dry_run=args.dry_run,
         )
