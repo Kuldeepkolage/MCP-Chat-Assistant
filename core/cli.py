@@ -221,6 +221,7 @@ class CliApp:
                     continue
 
                 thinking_task = asyncio.create_task(self._show_thinking_indicator())
+                await asyncio.sleep(0)
                 try:
                     response = await self.agent.run(user_input)
                 finally:
