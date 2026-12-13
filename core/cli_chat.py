@@ -27,25 +27,6 @@ class CliChat(Chat):
         self._last_injected_docs: set[str] = set()
         self._last_was_command: bool = False
 
-
-def build_cli_chat(
-    doc_client: MCPClient,
-    clients: dict[str, MCPClient],
-    llm_service: Optional[OllamaService] = None,
-    model: Optional[str] = None,
-    concise_answers: Optional[bool] = None,
-    num_predict: Optional[int] = None,
-) -> CliChat:
-    """Shared factory for main.py and scripts/live_smoke.py so wiring cannot drift."""
-    service = llm_service or OllamaService(model=model or os.getenv("OLLAMA_MODEL", "llama3.1"))
-    return CliChat(
-        doc_client=doc_client,
-        clients=clients,
-        llm_service=service,
-        concise_answers=concise_answers,
-        num_predict=num_predict,
-    )
-
     async def list_prompts(self) -> list[Prompt]:
         return await self.doc_client.list_prompts()
 
@@ -180,3 +161,22 @@ def convert_prompt_messages_to_message_params(
     return [
         convert_prompt_message_to_message_param(msg) for msg in prompt_messages
     ]
+
+
+def build_cli_chat(
+    doc_client: MCPClient,
+    clients: dict[str, MCPClient],
+    llm_service: Optional[OllamaService] = None,
+    model: Optional[str] = None,
+    concise_answers: Optional[bool] = None,
+    num_predict: Optional[int] = None,
+) -> CliChat:
+    """Shared factory for main.py and scripts/live_smoke.py so wiring cannot drift."""
+    service = llm_service or OllamaService(model=model or os.getenv("OLLAMA_MODEL", "llama3.1"))
+    return CliChat(
+        doc_client=doc_client,
+        clients=clients,
+        llm_service=service,
+        concise_answers=concise_answers,
+        num_predict=num_predict,
+    )

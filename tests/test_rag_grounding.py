@@ -10,6 +10,7 @@ from core.grounding import (
     NO_RESULTS_MESSAGE,
     bayes_ppv,
     find_ungrounded_numbers,
+    format_kb_sources,
     safe_eval_arithmetic,
 )
 from core.tools import ToolManager
@@ -148,3 +149,18 @@ def test_find_ungrounded_numbers_catches_invented_bayes_values():
     assert "90" in flagged
     assert "0.009" in flagged
     assert "0.111" in flagged
+
+
+def test_format_kb_sources_deterministic_and_empty_when_no_results():
+    assert format_kb_sources([{"tool_name": "search_knowledge_base", "content": NO_RESULTS_MESSAGE}]) == ""
+    assert format_kb_sources([{"tool_name": "read_doc_contents", "content": "hello"}]) == ""
+
+    payload = (
+        '[{"source": "AIDS2.pdf", "chunk_index": 2, "text": "x"}, '
+        '{"source": "AIDS2.pdf", "chunk_index": 2, "text": "dup"}, '
+        '{"source": "Brief.pdf", "chunk_index": 0, "text": "y"}]'
+    )
+    assert (
+        format_kb_sources([{"tool_name": "search_knowledge_base", "content": payload}])
+        == "Sources: AIDS2.pdf (chunk 2), Brief.pdf (chunk 0)"
+    )

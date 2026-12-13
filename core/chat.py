@@ -6,7 +6,7 @@ import traceback
 import uuid
 from typing import Any, Optional
 
-from core.grounding import find_ungrounded_numbers
+from core.grounding import find_ungrounded_numbers, format_kb_sources
 from core.ollama_service import OllamaService
 from core.router import route_query
 from core.tools import ToolManager
@@ -301,6 +301,10 @@ class Chat:
                     ungrounded = find_ungrounded_numbers(final_text_response, kb_texts, query)
                     if ungrounded:
                         print(f"[DEBUG_LLM] warning: ungrounded numbers in KB answer: {ungrounded}")
+
+            sources_line = format_kb_sources(self.last_turn_tool_messages)
+            if sources_line and final_text_response:
+                final_text_response = f"{final_text_response.rstrip()}\n\n{sources_line}"
 
             # Compact finished turn: keep only clean user query and final assistant text in history,
             # dropping intermediate tool_calls, tool results, and one-turn @file <context> wrappers.

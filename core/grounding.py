@@ -1,4 +1,5 @@
 import ast
+import json
 import operator
 import re
 from typing import Any, Iterable, Optional
@@ -114,3 +115,41 @@ def find_ungrounded_numbers(
             seen.add(num)
             ungrounded.append(num)
     return ungrounded
+
+
+def format_kb_sources(tool_messages: Iterable[dict[str, Any]]) -> str:
+    """Build a deterministic 'Sources: <file> (chunk n)' line from search_knowledge_base results."""
+    entries: list[str] = []
+    seen: set[tuple[str, Optional[int]]] = set()
+
+    for msg in tool_messages:
+        if msg.get("tool_name") != "search_knowledge_base":
+            continue
+        raw = (msg.get("content") or "").strip()
+        if not raw or raw == NO_RESULTS_MESSAGE or not raw.startswith("["):
+            continue
+        try:
+            items = json.loads(raw)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(items, list):
+            continue
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            source = item.get("source")
+            if not source:
+                continue
+            chunk_idx = item.get("chunk_index")
+            key = (str(source), chunk_idx if isinstance(chunk_idx, int) else None)
+            if key in seen:
+                continue
+            seen.add(key)
+            if isinstance(chunk_idx, int):
+                entries.append(f"{source} (chunk {chunk_idx})")
+            else:
+                entries.append(str(source))
+
+    if not entries:
+        return ""
+    return "Sources: " + ", ".join(entries)
